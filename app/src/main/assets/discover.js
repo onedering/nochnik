@@ -54,17 +54,31 @@
     if (current) current.abort();
     current = null;
     result.textContent = '';
+    result.removeAttribute('aria-busy');
     message.textContent = '';
     pick.disabled = false;
     pick.textContent = 'Подобрать случайно';
   }
+  const genreCache = new Map();
+  async function getGenres(type, owner) {
+    const key = document.documentElement.lang + ':' + type;
+    const saved = genreCache.get(key);
+    if (saved && Date.now() < saved.until) return saved.data;
+    const data = await catalog('genres',{type},owner);
+    if (Array.isArray(data.items)) genreCache.set(key,{data,until:Date.now()+300000});
+    return data;
+  }
+  setTimeout(()=>{
+    if (document.querySelector('.rail__avatar') && !page.isConnected)
+      getGenres('movies',new AbortController()).catch(()=>{});
+  },1200);
   async function loadGenres() {
     if (genres) genres.abort();
     const owner = genres = new AbortController();
     fields.genre.length = 1;
     fields.genre.disabled = true;
     try {
-      const data = await catalog('genres',{type:fields.type.value},owner);
+      const data = await getGenres(fields.type.value,owner);
       if (genres !== owner) return;
       for (const g of data.items) fields.genre.add(new Option(g.name,String(g.id)));
       fields.genre.disabled = false;
@@ -102,14 +116,16 @@
     };
     body.append(open);
     box.append(body);
-    result.append(box);
+    result.replaceChildren(box);
   }
   form.onsubmit = async event => {
     event.preventDefault();
-    clear();
+    if (current) current.abort();
+    result.setAttribute('aria-busy','true');
     const owner = current = new AbortController();
     pick.disabled = true;
-    message.textContent = 'Ищем в каталоге…';
+    pick.textContent = 'Ищем в каталоге…';
+    message.textContent = '';
     const query = {sort:'popularity',page:'1'};
     for (const k of Object.keys(fields)) if (fields[k].value) query[k]=fields[k].value;
     try {
@@ -134,15 +150,24 @@
       message.textContent='';
       render(card,info);
       pick.textContent='Подобрать ещё';
-      result.scrollIntoView({block:'nearest'});
+
     } catch (e) {
       if (current===owner) message.textContent=e.message==='auth'?'Подключи устройство и выбери профиль в Torsher.':'Каталог недоступен. Попробуй ещё раз.';
-    } finally { if (owner===current) pick.disabled=false; }
+    } finally { if (owner===current) {
+      result.removeAttribute('aria-busy');
+      if (message.textContent) {
+        result.replaceChildren();
+        pick.textContent='Подобрать ещё';
+      }
+      pick.disabled=false;
+    } }
   };
   window.touchPick = show => {
     if (stopShelf) stopShelf();
     stopShelf = null;
     if (show) {
+      if (window.touchDismiss) window.touchDismiss();
+      if (window.touchCancel) window.touchCancel();
       if (document.activeElement) document.activeElement.blur();
       document.body.append(page);
       page.scrollTop=0;

@@ -9,9 +9,19 @@ class ServerStore(context: Context) {
 
     fun load(): String? = preferences.getString(KEY, null)
 
-    fun save(base: String) = preferences.edit { putString(KEY, base) }
+    fun servers(): List<String> = (listOfNotNull(load()) +
+        preferences.getStringSet(SERVERS, emptySet()).orEmpty().sorted()).distinct()
+
+    fun save(base: String) {
+        val known = servers().toSet() + base
+        preferences.edit {
+            putString(KEY, base)
+            putStringSet(SERVERS, known)
+        }
+    }
 
     private companion object {
+        const val SERVERS = "torsher.servers"
         const val KEY = "torsher.server"
     }
 }

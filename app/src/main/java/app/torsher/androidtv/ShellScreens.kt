@@ -63,7 +63,7 @@ import androidx.compose.ui.unit.sp
 
 /** Экран оболочки до витрины */
 sealed interface ShellScreen {
-    data class Address(val input: String, val error: String? = null) : ShellScreen
+    data class Address(val input: String, val error: String? = null, val servers: List<String> = emptyList()) : ShellScreen
     data class Connecting(val base: String) : ShellScreen
     data class Outdated(val version: String) : ShellScreen
 }
@@ -200,6 +200,12 @@ private fun AddressForm(screen: ShellScreen.Address, onConnect: (String) -> Unit
         modifier = Modifier.focusRequester(button),
         onClick = submit,
     )
+
+    for (server in screen.servers) {
+        if (displayAddress(server) != screen.input) {
+            ShellButton(displayAddress(server), primary = false, onClick = { onConnect(server) })
+        }
+    }
 
     // Адрес уже есть — проще повторить: фокус на кнопке. В поле фокус сразу
     // открыл бы системную клавиатуру, и она закрыла бы кнопку

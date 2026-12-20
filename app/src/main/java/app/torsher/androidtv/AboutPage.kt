@@ -1,0 +1,167 @@
+package app.torsher.androidtv
+
+import android.annotation.SuppressLint
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.net.Uri
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import androidx.core.content.res.ResourcesCompat
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import java.net.URL
+import javax.net.ssl.HttpsURLConnection
+
+private const val PROJECT = "https://github.com/onedering/torsher-touch"
+private val versionPattern = Regex("""v?([0-9]{1,6})\.([0-9]{1,6})\.([0-9]{1,6})(?:-preview\.([0-9]{1,6}))?""")
+
+internal data class TouchRelease(
+    val tag: String, val major: Int, val minor: Int, val patch: Int, val preview: Int?,
+) : Comparable<TouchRelease> {
+    override fun compareTo(other: TouchRelease) = compareValuesBy(
+        this, other, { it.major }, { it.minor }, { it.patch }, { it.preview ?: Int.MAX_VALUE },
+    )
+
+    val label: String get() = "$major.$minor.$patch" + (preview?.let { " Preview $it" } ?: "")
+}
+
+internal fun touchRelease(tag: String): TouchRelease? {
+    val (a, b, c, p) = versionPattern.matchEntire(tag)?.destructured ?: return null
+    return TouchRelease(tag, a.toInt(), b.toInt(), c.toInt(), p.toIntOrNull())
+}
+
+private fun latestTouchRelease(): TouchRelease? {
+    val url = URL("https://api.github.com/repos/onedering/torsher-touch/releases?per_page=100")
+    val connection = url.openConnection() as HttpsURLConnection
+    return try {
+        connection.instanceFollowRedirects = false
+        connection.useCaches = false
+        connection.connectTimeout = 7000
+        connection.readTimeout = 9000
+        connection.setRequestProperty("Accept", "application/vnd.github+json")
+        connection.setRequestProperty("User-Agent", "Torsher-Touch")
+        if (connection.responseCode != 200) return null
+        val releases = JSONArray(connection.inputStream.bufferedReader().use { it.readText() })
+        (0 until releases.length()).mapNotNull { i ->
+            val item = releases.getJSONObject(i)
+            if (item.optBoolean("draft")) null else touchRelease(item.optString("tag_name"))
+        }.maxOrNull()
+    } finally {
+        connection.disconnect()
+    }
+}
+
+@SuppressLint("SetTextI18n")
+class AboutPage(activity: MainActivity, close: () -> Unit) : ScrollView(activity) {
+    private var request: Job? = null
+    private val amber = Color.rgb(232, 184, 74)
+    private val muted = Color.rgb(174, 182, 198)
+    private val onest = ResourcesCompat.getFont(context, R.font.onest)
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+
+    private fun label(title: String, size: Float, color: Int = Color.WHITE) = TextView(context).apply {
+        text = title
+        typeface = onest
+        textSize = size
+        setTextColor(color)
+        gravity = Gravity.CENTER_VERTICAL
+    }
+
+    private fun button(title: String, primary: Boolean = false, action: () -> Unit) =
+        label(title, 16f, if (primary) Color.BLACK else Color.WHITE).apply {
+            isFocusable = true
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+            minimumHeight = dp(52)
+            background = GradientDrawable().apply {
+                setColor(if (primary) amber else Color.rgb(17, 20, 27))
+                cornerRadius = dp(16).toFloat()
+            }
+            if (primary) gravity = Gravity.CENTER
+            setOnClickListener { action() }
+            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+                topMargin = dp(10)
+            }
+        }
+
+    private fun open(url: String) {
+        try {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE))
+        } catch (_: RuntimeException) {
+            Toast.makeText(context, "Не удалось открыть ссылку в браузере", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    init {
+        isFillViewport = true
+        setBackgroundColor(Color.BLACK)
+        val page = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(12), dp(20), dp(32))
+        }
+        addView(page, MATCH_PARENT, WRAP_CONTENT)
+        page.addView(label("‹  Профиль", 16f, amber).apply {
+            minimumHeight = dp(48)
+            isFocusable = true
+            setOnClickListener { close() }
+        })
+        page.addView(label(context.getString(R.string.app_name), 26f).apply {
+            typeface = Typeface.create(onest, Typeface.BOLD)
+            setCompoundDrawablesWithIntrinsicBounds(R.drawable.brand_mark, 0, 0, 0)
+            compoundDrawablePadding = dp(10)
+            setPadding(0, dp(18), 0, dp(4))
+        })
+        val preview = BuildConfig.VERSION_CODE % 100
+        val version = BuildConfig.VERSION_NAME
+        val current = touchRelease(if (preview == 0) version else "$version-preview.$preview")
+        page.addView(label(current?.label ?: version, 16f, muted))
+        val status = label("Проверка через GitHub включает предварительные сборки.", 14f, muted).apply {
+            setPadding(0, dp(18), 0, dp(6))
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        page.addView(status)
+        val check = button("Проверить обновления", true) {
+            if (request?.isActive == true) return@button
+            status.text = "Проверяем выпуски на GitHub…"
+            request = activity.lifecycleScope.launch {
+                val latest = withContext(Dispatchers.IO) {
+                    runCatching { latestTouchRelease() }.getOrNull()
+                }
+                when {
+                    latest == null || current == null -> status.text = "Не удалось проверить обновления. Попробуй позже."
+                    latest <= current -> status.text = "Установлена актуальная версия."
+                    else -> {
+                        status.text = "Доступно обновление до ${latest.label}."
+                        open("$PROJECT/releases/tag/${latest.tag}")
+                    }
+                }
+            }
+        }
+        page.addView(check)
+        page.addView(button("Все выпуски  ↗") { open("$PROJECT/releases") })
+        page.addView(label("О приложении", 19f).apply {
+            typeface = Typeface.create(onest, Typeface.BOLD)
+            setPadding(0, dp(28), 0, dp(4))
+        })
+        page.addView(label("Неофициальный клиент для Android на основе Torsher для Android TV.", 15f, muted))
+        page.addView(button("Автор адаптации · onedering  ↗") { open("https://github.com/onedering") })
+        page.addView(button("Исходный код · Torsher Touch  ↗") { open(PROJECT) })
+        page.addView(button("Оригинальный проект · Torsher  ↗") { open("https://github.com/torsher-app/torsher") })
+    }
+
+    fun dispose() {
+        request?.cancel()
+        request = null
+    }
+}

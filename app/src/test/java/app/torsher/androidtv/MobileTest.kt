@@ -4,6 +4,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class MobileTest {
+    @Test fun releaseOrdering() {
+        val current = touchRelease("v1.11.0-preview.4")!!
+        org.junit.Assert.assertTrue(current > touchRelease("v1.11.0-preview.3")!!)
+        org.junit.Assert.assertTrue(current < touchRelease("v1.11.0-preview.10")!!)
+        org.junit.Assert.assertTrue(current < touchRelease("v1.11.0")!!)
+        org.junit.Assert.assertTrue(current > touchRelease("v1.10.9")!!)
+        org.junit.Assert.assertNull(touchRelease("v1.11.0-preview.5/other"))
+    }
     @Test fun tabsTrackNavigation() {
         assertEquals(TouchAction.Home, tabFor("/"))
         assertEquals(TouchAction.Search, tabFor("/search?q=moon"))

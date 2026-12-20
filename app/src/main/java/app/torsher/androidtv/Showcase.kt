@@ -36,6 +36,7 @@ class Showcase(
 
         /** Началась новая страница: прежняя больше не управляет плеером */
         fun onRoute(route: String)
+        fun onTouchReady(source: Showcase)
         fun onPageStarted()
 
         /** Процесс рендера WebView завершился: этот WebView больше не жилец */
@@ -45,7 +46,7 @@ class Showcase(
     val view = WebView(context)
 
     private fun asset(name: String) = view.context.assets.open(name).bufferedReader().use { it.readText() }
-    private val touchScript = listOf("touch.js", "discover.js", "navigation.js", "shelf.js", "covers.js")
+    private val touchScript = listOf("touch.js", "discover.js", "navigation.js", "shelf.js", "covers.js", "stats.js", "recovery.js", "player.js", "sheet.js")
         .joinToString("\n") { asset(it) }
         .replace("\"/*MOBILE_CSS*/\"", JSONObject.quote(asset("mobile.css") + "\n" + asset("pixel.css")))
     private val origin = originOf(base)
@@ -82,6 +83,7 @@ class Showcase(
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             WebViewCompat.addDocumentStartJavaScript(view, documentStartScript(version, deviceProfile), setOf(origin))
             WebViewCompat.addDocumentStartJavaScript(view, asset("covers.js"), setOf(origin))
+            WebViewCompat.addDocumentStartJavaScript(view, asset("recovery.js"), setOf(origin))
         }
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
             WebViewCompat.addWebMessageListener(view, BRIDGE_OBJECT, setOf(origin)) { _, message, _, isMainFrame, replyProxy ->
@@ -134,7 +136,10 @@ class Showcase(
 
     fun pause() = view.onPause()
 
-    fun resume() = view.onResume()
+    fun resume() {
+        view.onResume()
+        view.evaluateJavascript("window.touchResume && window.touchResume()", null)
+    }
 
     fun destroy() = view.destroy()
 
@@ -160,7 +165,9 @@ class Showcase(
             // Клавиши пульта получает только WebView в фокусе: до прикрепления к
             // окну requestFocus не срабатывает, поэтому просим его после загрузки
             if (!view.hasFocus()) view.requestFocus()
-            if (isServerPage(Uri.parse(url))) view.evaluateJavascript(touchScript, null)
+            if (isServerPage(Uri.parse(url))) view.evaluateJavascript(touchScript + "\n!!(window.touchNavigate && window.touchPick)") { ready ->
+                if (ready == "true") events.onTouchReady(this@Showcase)
+            }
         }
 
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {

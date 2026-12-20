@@ -36,16 +36,16 @@ class MobileNav(context: Context, select: (TouchAction) -> Unit) : LinearLayout(
         for ((action, icon) in tabs) {
             addView(TextView(context).apply {
                 setText(action.label)
-                textSize = 11f
+                textSize = 12f
                 typeface = androidx.core.content.res.ResourcesCompat.getFont(context, R.font.onest)
                 gravity = Gravity.CENTER
-                maxLines = 2
-                minLines = 2
+                maxLines = 1
+                minLines = 1
                 includeFontPadding = false
                 contentDescription = context.getString(action.label).replace('\n', ' ')
                 ellipsize = TextUtils.TruncateAt.END
                 isFocusable = true
-                val padding = (6 * dp).toInt()
+                val padding = (8 * dp).toInt()
                 setPadding(0, padding, 0, padding)
                 minHeight = (60 * dp).toInt()
                 compoundDrawablePadding = (4 * dp).toInt()

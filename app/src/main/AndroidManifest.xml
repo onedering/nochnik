@@ -25,7 +25,8 @@
     <!-- Пересоздание Activity перезагрузило бы витрину: конфигурацию разбираем сами -->
     <activity
       android:name=".MainActivity"
-      android:configChanges="density|keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"
+      android:supportsPictureInPicture="true"
+      android:configChanges="screenLayout|density|keyboard|keyboardHidden|navigation|orientation|screenSize|smallestScreenSize|uiMode"
       android:exported="true"
       android:windowSoftInputMode="adjustResize"
       android:launchMode="singleTask">

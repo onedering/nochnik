@@ -11,6 +11,7 @@ const val BRIDGE_OBJECT = "torsherBridge"
 sealed interface ShowcaseMessage {
     /** Витрина подключила мост: дальше Back уходит ей событием */
     data object Ready : ShowcaseMessage
+    data object PlayerMenu : ShowcaseMessage
 
     /** Витрине некуда возвращаться по Back: выходим из приложения */
     data object BackUnhandled : ShowcaseMessage
@@ -66,6 +67,7 @@ fun parseShowcaseMessage(json: String): ShowcaseMessage? {
 
     return when (type) {
         "ready" -> ShowcaseMessage.Ready
+        "touch.menu" -> ShowcaseMessage.PlayerMenu
         "back.unhandled" -> ShowcaseMessage.BackUnhandled
         "server.change" -> ShowcaseMessage.ChangeServer
         "screen.keepOn" -> ShowcaseMessage.KeepScreenOn(message.optBoolean("on"))

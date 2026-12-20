@@ -22,7 +22,7 @@ fun android.app.Activity.immersive() {
     controls.hide(WindowInsetsCompat.Type.systemBars())
 }
 
-class ProfilePage(context: Context, private val select: (TouchAction) -> Unit) : ScrollView(context) {
+class ProfilePage(context: Context, private val select: (TouchAction) -> Unit, private val connect: (String) -> Unit) : ScrollView(context) {
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
     private val onest = androidx.core.content.res.ResourcesCompat.getFont(context, R.font.onest)
     private val amber = Color.rgb(232, 184, 74)
@@ -47,6 +47,71 @@ class ProfilePage(context: Context, private val select: (TouchAction) -> Unit) :
     private val name = label(R.string.nav_viewer, 26f).apply {
         typeface = Typeface.create(onest, Typeface.BOLD)
         maxLines = 2
+    }
+
+    private val metrics = LinearLayout(context).apply {
+        visibility = View.GONE
+        setPadding(0, dp(12), 0, 0)
+    }
+
+    fun bindStats(json: String) {
+        metrics.removeAllViews()
+        metrics.visibility = View.GONE
+        val data = runCatching { JSONObject(json) }.getOrNull() ?: return
+        fun metric(title: Int, value: String) {
+            val column = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(0, 0, dp(6), 0)
+                addView(TextView(context).apply {
+                    typeface = Typeface.create(onest, Typeface.BOLD)
+                    textSize = 21f
+                    setTextColor(Color.WHITE)
+                    text = value
+                })
+                addView(label(title, 13f, Color.rgb(174, 182, 198)))
+            }
+            metrics.addView(column, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        }
+        val watched = data.optInt("watched", -1)
+        if (watched >= 0) metric(R.string.stats_watched, watched.toString())
+        val minutes = data.optInt("minutes", -1)
+        val watchlist = data.optInt("watchlist", -1)
+        if (minutes > 0) {
+            val time = if (minutes >= 60) context.getString(R.string.stats_hours, minutes / 60, minutes % 60)
+                else context.getString(R.string.stats_minutes, minutes)
+            metric(if (data.optBoolean("partial")) R.string.stats_partial else R.string.stats_runtime, time)
+        } else if (watchlist >= 0) {
+            metric(R.string.stats_watchlist, watchlist.toString())
+        }
+        if (metrics.childCount > 0) metrics.visibility = View.VISIBLE
+    }
+
+    // evaluateJavascript cannot await a Promise. Only read results for this page instance.
+    fun loadStats(web: android.webkit.WebView) {
+        val token = java.util.UUID.randomUUID().toString()
+        val script = """
+            (() => {
+              if (!window.touchStats) return null;
+              if (window.ttStatsToken !== '$token') {
+                window.ttStatsToken = '$token';
+                window.ttStatsValue = null;
+                window.touchStats().then(value => {
+                  if (window.ttStatsToken === '$token') window.ttStatsValue = value;
+                });
+              }
+              return window.ttStatsValue;
+            })()
+        """.trimIndent()
+        fun read(remaining: Int) {
+            if (!isAttachedToWindow || !web.isAttachedToWindow) return
+            web.evaluateJavascript(script) { result ->
+                if (isAttachedToWindow) {
+                    if (result != null && result != "null") bindStats(result)
+                    else if (remaining > 0) postDelayed({ read(remaining - 1) }, 250)
+                }
+            }
+        }
+        post { read(30) }
     }
 
     fun bind(value: String) {
@@ -93,6 +158,7 @@ class ProfilePage(context: Context, private val select: (TouchAction) -> Unit) :
         page.addView(head, MATCH_PARENT, WRAP_CONTENT)
         name.setPadding(0, dp(12), 0, dp(3))
         page.addView(name)
+        page.addView(metrics)
         bind("{}")
         fun group(title: Int, vararg actions: TouchAction) {
             page.addView(label(title, 17f, amber).apply {
@@ -102,6 +168,18 @@ class ProfilePage(context: Context, private val select: (TouchAction) -> Unit) :
             val rows = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
                 background = rounded(0xFF11141B.toInt(), 18)
+            }
+            if (title == R.string.touch_servers) {
+                val store = ServerStore(context)
+                for (address in store.servers()) {
+                    val current = address == store.load()
+                    rows.addView(label(R.string.touch_servers, 15f, if (current) amber else Color.WHITE).apply {
+                        text = (if (current) "✓  " else "") + displayAddress(address)
+                        setPadding(dp(16), dp(12), dp(16), dp(12))
+                        minimumHeight = dp(52)
+                        if (!current) setOnClickListener { connect(address) }
+                    }, MATCH_PARENT, WRAP_CONTENT)
+                }
             }
             for (action in actions) {
                 val row = LinearLayout(context).apply {
@@ -124,6 +202,12 @@ class ProfilePage(context: Context, private val select: (TouchAction) -> Unit) :
         }
         group(R.string.nav_media, TouchAction.Mine, TouchAction.Library, TouchAction.Movies,
             TouchAction.Series, TouchAction.Catalog, TouchAction.Videos)
-        group(R.string.nav_manage, TouchAction.Settings, TouchAction.Panel, TouchAction.Server)
+        group(R.string.nav_manage, TouchAction.Settings, TouchAction.Panel)
+        group(R.string.touch_servers, TouchAction.Server)
+        page.addView(label(R.string.touch_about, 15f, Color.LTGRAY).apply {
+            gravity = Gravity.CENTER
+            isFocusable = true
+            setOnClickListener { select(TouchAction.About) }
+        }, MATCH_PARENT, dp(64))
     }
 }

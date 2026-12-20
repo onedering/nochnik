@@ -1,7 +1,7 @@
 <resources>
   <string name="touch_close_panel">К витрине</string>
   <string name="touch_reload">Обновить</string>
-  <string name="touch_menu">Меню. Можно перетащить</string>
+  <string name="touch_menu">Меню плеера</string>
   <string name="touch_home">Главное</string>
   <string name="touch_search">Поиск</string>
   <string name="touch_library">Библиотека</string>
@@ -18,11 +18,23 @@
   <string name="nav_profiles">Профили</string>
   <string name="nav_library">Библиотека</string>
   <string name="nav_videos">Домашние видео</string>
-  <string name="nav_discover">Что\nпосмотреть</string>
+  <string name="nav_discover">Подбор</string>
   <string name="nav_player">Плеер</string>
   <string name="nav_profile">Профиль</string>
   <string name="nav_switch">Сменить профиль</string>
   <string name="nav_media">Медиатека</string>
   <string name="nav_manage">Управление</string>
   <string name="nav_viewer">Зритель</string>
+  <string name="stats_watched">Просмотрено</string>
+  <string name="stats_watchlist">Буду смотреть</string>
+  <string name="stats_runtime">По дневнику</string>
+  <string name="stats_partial">По дневнику, частично</string>
+  <string name="stats_hours">%1$d ч %2$d мин</string>
+  <string name="stats_minutes">%1$d мин</string>
+  <string name="add_server">Добавить сервер</string>
+  <string name="touch_servers">Серверы</string>
+  <string name="touch_about">О программе</string>
+  <string name="check_address">Проверяем…</string>
+  <string name="touch_pip">Картинка в картинке</string>
+  <string name="pip_denied">Разреши режим «Картинка в картинке» в настройках Android</string>
 </resources>

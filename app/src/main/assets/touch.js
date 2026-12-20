@@ -14,7 +14,7 @@
   }
   document.addEventListener('touchstart', e => {
     start = null;
-    if (e.touches.length !== 1 || location.hash.startsWith('#/play/') || /^#\/title\/[^/]+\/play(?:[/?]|$)/.test(location.hash) ||
+    if (e.target.closest("main.home,main.catalog") || e.touches.length !== 1 || location.hash.startsWith('#/play/') || /^#\/title\/[^/]+\/play(?:[/?]|$)/.test(location.hash) ||
         e.target.closest('input,textarea,select,video,[role="slider"],[contenteditable]') ||
         horizontalScroller(e.target)) return;
     const t = e.touches[0];
@@ -43,7 +43,7 @@
   if (window.__touchHome) return;
   window.__touchHome = true;
   const sync = () => {
-    const home = document.querySelector('#app .home');
+    const home = document.querySelector('#app main.home, #app main.catalog');
     if (!home) return;
     let tabs = home.querySelector('.tt-tabs');
     if (!tabs) {
@@ -56,13 +56,30 @@
         a.textContent = name;
         tabs.append(a);
       }
+      // Keep Torsher’s remote-control mouse handling out of the touch strip.
+      // Let the browser distinguish a tap from a horizontal scroll.
+      for (const type of ['mousedown','mouseup','mousemove']) {
+        tabs.addEventListener(type, event => event.stopPropagation());
+      }
+      tabs.addEventListener('click', event => {
+        const link = event.target.closest('a');
+        if (!link || !window.touchNavigate) return;
+        event.preventDefault();
+        event.stopPropagation();
+        window.touchNavigate(link.hash.slice(1));
+      });
       home.append(tabs);
     }
     const route = location.hash.split('?')[0] || '#/';
     for (const a of tabs.children) {
-      if (a.hash === route) a.setAttribute('aria-current','page');
-      else a.removeAttribute('aria-current');
+      if (a.hash !== route) {
+        a.removeAttribute('aria-current');
+      } else if (!a.hasAttribute('aria-current')) {
+        a.setAttribute('aria-current','page');
+        tabs.scrollLeft = a.offsetLeft + (a.offsetWidth - tabs.clientWidth) / 2;
+      }
     }
+    if (home.classList.contains('catalog')) return;
     const rows = home.querySelector('.home__rows--native');
     const hero = home.querySelector('.home__hero');
     if (hero && rows) {
@@ -85,7 +102,6 @@
       rows.dataset.touchScroll='true';
       const shift = () => {
         home.style.setProperty('--tt-shift',-rows.scrollTop+'px');
-        tabs.style.backgroundColor = rows.scrollTop > 32 ? '#0b0d12' : '';
       };
       rows.addEventListener('scroll',shift,{passive:true});
       shift();
@@ -97,9 +113,53 @@
     new MutationObserver(() => {
       if (pending) return;
       pending = true;
-      requestAnimationFrame(() => { pending = false; sync(); });
+      Promise.resolve().then(() => { pending = false; sync(); });
     }).observe(root,{childList:true,subtree:true});
     window.addEventListener('hashchange',sync);
     sync();
   }
+})();
+
+// Horizontal page gestures stay inside the upper sections. Android owns the edges.
+(() => {
+  if (window.touchAtRoot) return;
+  const overlay = '.tt-picker, [role="dialog"], .modal, .side-panel, .title-actions, .options, .screensaver';
+  window.touchAtRoot = () => (location.hash.split('?')[0] || '#/') === '#/' &&
+    !!document.querySelector('main.home') && !document.querySelector(overlay);
+  let start;
+  document.addEventListener('touchstart', event => {
+    start = null;
+    const screen = event.target.closest('main.home,main.catalog');
+    if (!screen || event.touches.length !== 1 || document.querySelector(overlay) ||
+        event.target.closest('input,textarea,select,[role="slider"],.row__clip,.row__track')) return;
+    const point = event.touches[0];
+    if (point.clientX < 24 || point.clientX > innerWidth-24) return;
+    for (let el=event.target; el && el!==screen; el=el.parentElement) {
+      if (el.matches('.tt-tabs')) break;
+      if (el.scrollWidth>el.clientWidth+2 && /auto|scroll/.test(getComputedStyle(el).overflowX)) return;
+    }
+    start = {screen,x:point.clientX,y:point.clientY,hash:location.hash};
+  }, {capture:true,passive:true});
+  document.addEventListener('touchcancel',()=>{start=null;},{capture:true,passive:true});
+  document.addEventListener('touchend', event => {
+    const from = start;
+    start = null;
+    if (!from || !from.screen.isConnected || from.hash!==location.hash || event.touches.length ||
+        !event.changedTouches.length || !window.touchNavigate) return;
+    const point = event.changedTouches[0], dx = point.clientX-from.x;
+    if (Math.abs(dx)<54 || Math.abs(dx)<1.7*Math.abs(point.clientY-from.y)) return;
+    const tabs = Array.from(from.screen.querySelectorAll('.tt-tabs a'));
+    const index = tabs.findIndex(a=>a.hasAttribute('aria-current'));
+    const direction = dx<0 ? 1 : -1;
+    const next = tabs[index+direction];
+    if (index<0 || !next) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    const target = next.hash;
+    window.touchNavigate(target.slice(1)).then(()=>{
+      const view = document.querySelector('main.home,main.catalog');
+      if (location.hash===target && view && view.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches)
+        view.animate([{transform:'translateX('+direction*24+'px)',opacity:.75},{transform:'translateX(0)',opacity:1}],{duration:180,easing:'ease-out'});
+    });
+  }, {capture:true,passive:false});
 })();

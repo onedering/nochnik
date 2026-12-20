@@ -1,7 +1,6 @@
 package app.torsher.androidtv
 
 import android.graphics.Color
-import android.content.Intent
 import android.widget.LinearLayout
 import android.os.Bundle
 import android.view.SurfaceView
@@ -25,12 +24,120 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     private val nav by lazy { MobileNav(this, ::selectAction) }
     private lateinit var content: LinearLayout
-    private val menu by lazy { TouchMenu(this, ::selectAction) }
+    private val menu by lazy { PlayerMenuView(this, ::selectAction) }
 
+    private var playing = false
+    private var enteringPip = false
     private var picking = false
+
+    private fun smallWindow() {
+        if (!playing || android.os.Build.VERSION.SDK_INT < 26) return
+        val w = player.surface.width
+        val h = player.surface.height
+        val ratio = if (h > 0 && w.toFloat()/h in 0.43f..2.38f) android.util.Rational(w,h)
+            else android.util.Rational(16,9)
+        enteringPip = true
+        val accepted = runCatching {
+            enterPictureInPictureMode(android.app.PictureInPictureParams.Builder().setAspectRatio(ratio).build())
+        }.getOrDefault(false)
+        if (!accepted) {
+            enteringPip = false
+            android.widget.Toast.makeText(this, R.string.pip_denied, android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+
     private var profilePage: ProfilePage? = null
     private var lastRoute = "/"
-    private var selection = 0
+    private var ready = false
+    private var queued: TouchAction? = null
+    private var admin: AdminPage? = null
+    private var about: AboutPage? = null
+
+    private fun hideAbout() {
+        val page = about ?: return
+        about = null
+        content.removeView(page)
+        page.dispose()
+        showcase?.view?.visibility = View.VISIBLE
+        nav.update(lastRoute)
+    }
+
+    private fun showAbout(opened: Showcase) {
+        val page = AboutPage(this) {
+            if (showcase === opened && about != null) selectAction(TouchAction.Profile)
+        }
+        about = page
+        opened.view.visibility = View.GONE
+        content.addView(page, 0, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+        nav.update("/profile")
+    }
+
+    private fun addServer() {
+        val input = android.widget.EditText(this).apply {
+            hint = "https://…"
+            setSingleLine()
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
+        }
+        val dialog = android.app.AlertDialog.Builder(this)
+            .setTitle(R.string.add_server)
+            .setView(input)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.shell_connect, null)
+            .show()
+        val ok = dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE)
+        ok.setOnClickListener {
+            val base = normalizeAddress(input.text.toString())
+            if (base == null) {
+                input.error = getString(R.string.shell_errors_invalid)
+                return@setOnClickListener
+            }
+            ok.isEnabled = false
+            input.isEnabled = false
+            ok.setText(R.string.check_address)
+            lifecycleScope.launch {
+                val result = checkServer(base)
+                if (!dialog.isShowing || isDestroyed || isFinishing) return@launch
+                if (result == CheckResult.Ok) {
+                    dialog.dismiss()
+                    closeShowcase()
+                    store.save(base)
+                    openShowcase(base)
+                } else {
+                    ok.isEnabled = true
+                    input.isEnabled = true
+                    ok.setText(R.string.shell_connect)
+                    input.error = errorText(result, base)
+                }
+            }
+        }
+    }
+
+    private fun systemBars(video: Boolean) {
+        val bars = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
+        bars.isAppearanceLightStatusBars = false
+        bars.isAppearanceLightNavigationBars = false
+        bars.show(androidx.core.view.WindowInsetsCompat.Type.navigationBars())
+        if (video) bars.hide(androidx.core.view.WindowInsetsCompat.Type.statusBars()) else bars.show(androidx.core.view.WindowInsetsCompat.Type.statusBars())
+    }
+
+    private fun hideAdmin() {
+        val page = admin ?: return
+        admin = null
+        content.removeView(page)
+        page.dispose()
+        showcase?.view?.visibility = View.VISIBLE
+        nav.update(lastRoute)
+    }
+
+    private fun showAdmin(opened: Showcase) {
+        val page = AdminPage(this) {
+            if (showcase === opened && admin != null) selectAction(TouchAction.Profile)
+        }
+        admin = page
+        opened.view.visibility = View.GONE
+        content.addView(page, 0, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+        nav.update("/profile")
+    }
     private var mineRoute = "/mine" 
 
     private fun hideProfile() {
@@ -42,11 +149,16 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun showProfile(opened: Showcase) {
-        val page = ProfilePage(this, ::selectAction)
+        opened.view.evaluateJavascript("window.touchCancel && window.touchCancel(); window.touchDismiss && window.touchDismiss()", null)
+        val page = ProfilePage(this, ::selectAction) { base ->
+            closeShowcase()
+            connect(base)
+        }
         profilePage = page
         opened.view.visibility = View.GONE
         content.addView(page, 0, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
         nav.update("/profile")
+        page.loadStats(opened.view)
         opened.view.evaluateJavascript("window.touchViewer ? window.touchViewer() : null") {
             if (page === profilePage) page.bind(it ?: "null")
         }
@@ -62,9 +174,16 @@ class MainActivity : ComponentActivity() {
 
     private fun selectAction(action: TouchAction) {
         val opened = showcase ?: return
-        val request = ++selection
+        if (!ready && action.key == null && action != TouchAction.Server) {
+            queued = action
+            return
+        }
+        queued = null
+        if (action == TouchAction.Server) return addServer()
+        if (about != null) hideAbout()
+        if (admin != null) hideAdmin()
+        if (profilePage != null) hideProfile()
         if (picking) closePicker()
-        if (profilePage != null && action != TouchAction.Panel) hideProfile()
         if (action.path != null || action == TouchAction.Profile || action == TouchAction.Discover) {
             androidx.core.view.WindowCompat.getInsetsController(window, opened.view)
                 .hide(androidx.core.view.WindowInsetsCompat.Type.ime())
@@ -72,16 +191,14 @@ class MainActivity : ComponentActivity() {
         }
         when (action) {
             TouchAction.Discover -> {
-                opened.view.evaluateJavascript("!!(window.touchPick && window.touchPick(true))") {
-                    if (it == "true" && showcase === opened && request == selection) {
-                        picking = true
-                        nav.update("/discover")
-                    }
-                }
+                picking = true
+                nav.update("/discover")
+                opened.view.evaluateJavascript("window.touchPick(true)", null)
             }
             TouchAction.Profile -> showProfile(opened)
-            TouchAction.Panel -> startActivity(Intent(this, PanelActivity::class.java))
-            TouchAction.Server -> showAddress()
+            TouchAction.Panel -> showAdmin(opened)
+            TouchAction.About -> showAbout(opened)
+            TouchAction.Pip -> smallWindow()
             else -> {
                 action.path?.let { path ->
                     if (path.startsWith("/mine?")) mineRoute = path
@@ -113,6 +230,16 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        addOnPictureInPictureModeChangedListener { info ->
+            enteringPip = false
+            val small = info.isInPictureInPictureMode
+            menu.dismiss()
+            showcase?.view?.evaluateJavascript(
+                "document.documentElement.classList.toggle('tt-pip', $small)", null
+            )
+            if (!small) systemBars(playing)
+            root.post { player.onBoundsChanged() }
+        }
         shell = ComposeView(this).apply {
             setContent {
                 ShellApp(
@@ -130,9 +257,15 @@ class MainActivity : ComponentActivity() {
             surface,
             send = { showcase?.send(it) },
             onActiveChanged = { active ->
-                if (active) hideProfile()
-                menu.playing = active
-                menu.visibility = if (active) View.VISIBLE else View.GONE
+                if (active) {
+                    hideAbout()
+                    hideAdmin()
+                    hideProfile()
+                    if (picking) closePicker()
+                }
+                systemBars(active)
+                playing = active
+                if (!active) menu.dismiss()
                 nav.visibility = if (active) View.GONE else View.VISIBLE
                 surface.visibility = if (active) View.VISIBLE else View.GONE
                 // Поля вокруг кадра — чёрные, как фон плеера витрины
@@ -158,16 +291,23 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         super.onPause()
-        player.pauseForBackground()
-        showcase?.pause()
+        if (!enteringPip && !isInPictureInPictureMode) {
+            player.pauseForBackground()
+            showcase?.pause()
+        }
         // WebView пишет cookie на диск лениво: без этого сессия устройства
         // теряется, если систему выгрузит приложение из фона
         CookieManager.getInstance().flush()
     }
 
+    override fun onStop() {
+        if (playing) player.pauseForBackground()
+        super.onStop()
+    }
+
     override fun onResume() {
         super.onResume()
-        immersive()
+        systemBars(playing)
         showcase?.resume()
         player.resumeToForeground()
     }
@@ -195,7 +335,7 @@ class MainActivity : ComponentActivity() {
     private fun showAddress(input: String? = null, error: String? = null) {
         attempt++
         closeShowcase()
-        screen.value = ShellScreen.Address(input ?: store.load()?.let(::displayAddress).orEmpty(), error)
+        screen.value = ShellScreen.Address(input ?: store.load()?.let(::displayAddress).orEmpty(), error, store.servers())
     }
 
     private fun connect(base: String) {
@@ -235,7 +375,7 @@ class MainActivity : ComponentActivity() {
             addView(nav, MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         }
         root.addView(content, MATCH_PARENT, MATCH_PARENT)
-        root.addView(menu)
+        root.addView(menu, MATCH_PARENT, MATCH_PARENT)
         shell.visibility = View.GONE
         opened.load()
     }
@@ -245,7 +385,12 @@ class MainActivity : ComponentActivity() {
         player.release()
         picking = false
         profilePage = null
-        selection++
+        hideAbout()
+        hideAdmin()
+        ready = false
+        queued = null
+        lastRoute = "/"
+        mineRoute = "/mine"
         showcase = null
         keepScreenOn(false)
         root.removeView(menu)
@@ -264,6 +409,7 @@ class MainActivity : ComponentActivity() {
         override fun onMessage(message: ShowcaseMessage) {
             when (message) {
                 ShowcaseMessage.Ready -> Unit
+                ShowcaseMessage.PlayerMenu -> if (playing && !isInPictureInPictureMode) menu.show()
                 ShowcaseMessage.BackUnhandled -> finish()
                 ShowcaseMessage.ChangeServer -> showAddress()
                 is ShowcaseMessage.KeepScreenOn -> keepScreenOn(message.on)
@@ -273,10 +419,20 @@ class MainActivity : ComponentActivity() {
 
         override fun onRoute(route: String) {
             lastRoute = if (route == "/mine") mineRoute else route
-            if (picking) closePicker()
-            if (profilePage == null) nav.update(lastRoute)
+            if (picking && route.startsWith("/title/")) closePicker()
+            if (!picking && profilePage == null && admin == null && about == null) nav.update(lastRoute)
         }
-        override fun onPageStarted() = player.release()
+        override fun onTouchReady(source: Showcase) {
+            if (source !== showcase || ready) return
+            ready = true
+            queued?.let(::selectAction)
+        }
+
+        override fun onPageStarted() {
+            ready = false
+            picking = false
+            player.release()
+        }
 
         // Система убила рендер WebView (обычно нехватка памяти на слабой
         // приставке): витрина открывается заново с проверкой сервера
@@ -294,9 +450,19 @@ class MainActivity : ComponentActivity() {
         override fun handleOnBackPressed() {
             val opened = showcase
             when {
+                menu.isOpen -> menu.dismiss()
+                about != null -> selectAction(TouchAction.Profile)
+                admin != null -> admin?.back()
                 profilePage != null -> hideProfile()
                 picking -> closePicker()
-                opened != null -> if (!opened.back()) finish()
+                opened != null && ready && !playing -> {
+                    opened.view.evaluateJavascript("window.touchAtRoot && window.touchAtRoot()") { atRoot ->
+                        if (opened !== showcase || admin != null || profilePage != null || picking) return@evaluateJavascript
+                        if (atRoot == "true") moveTaskToBack(true)
+                        else if (!opened.back()) selectAction(TouchAction.Home)
+                    }
+                }
+                opened != null -> if (!opened.back()) moveTaskToBack(true)
                 // Back на экране подключения возвращает к адресу, как на webOS
                 screen.value is ShellScreen.Connecting -> showAddress()
                 else -> finish()

@@ -1,7 +1,7 @@
 <resources>
   <string name="touch_close_panel">Back to catalog</string>
   <string name="touch_reload">Reload</string>
-  <string name="touch_menu">Menu. Drag to move</string>
+  <string name="touch_menu">Player menu</string>
   <string name="touch_home">Home</string>
   <string name="touch_search">Search</string>
   <string name="touch_library">Library</string>
@@ -25,4 +25,16 @@
   <string name="nav_media">Library</string>
   <string name="nav_manage">Management</string>
   <string name="nav_viewer">Viewer</string>
+  <string name="stats_watched">Watched</string>
+  <string name="stats_watchlist">Watchlist</string>
+  <string name="stats_runtime">Diary runtime</string>
+  <string name="stats_partial">Partial diary runtime</string>
+  <string name="stats_hours">%1$d h %2$d min</string>
+  <string name="stats_minutes">%1$d min</string>
+  <string name="add_server">Add server</string>
+  <string name="touch_servers">Servers</string>
+  <string name="touch_about">About</string>
+  <string name="check_address">Checking…</string>
+  <string name="touch_pip">Picture in picture</string>
+  <string name="pip_denied">Allow picture in picture in Android settings</string>
 </resources>
