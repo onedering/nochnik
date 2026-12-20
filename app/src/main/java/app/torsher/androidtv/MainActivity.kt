@@ -26,6 +26,57 @@ class MainActivity : ComponentActivity() {
     private lateinit var content: LinearLayout
     private val menu by lazy { PlayerMenuView(this, ::selectAction) }
 
+    private var native: NativeScreens? = null
+    private var showingNative = false
+    private var autoNative = true
+    private var returnToNative = false
+    private var underProfile = false
+
+    private fun displayNative(next: String? = null) {
+        val pages = native ?: return
+        val opened = showcase ?: return
+        if (playing) return
+        autoNative = false
+        showingNative = true
+        returnToNative = false
+        if (next != null) pages.select(next)
+        pages.view.visibility = View.VISIBLE
+        opened.view.visibility = View.GONE
+        nav.update(pages.route)
+    }
+
+    private fun hideNative() {
+        showingNative = false
+        native?.view?.visibility = View.GONE
+        showcase?.view?.visibility = View.VISIBLE
+    }
+
+    private fun serverScreen(path: String) {
+        val opened = showcase ?: return
+        hideNative()
+        autoNative = false
+        returnToNative = true
+        if (path == "/discover") {
+            picking = true
+            opened.view.evaluateJavascript("window.touchPick(true)", null)
+        } else {
+            if (path.startsWith("/mine?")) mineRoute=path
+            val target = org.json.JSONObject.quote(path)
+            opened.view.evaluateJavascript("window.touchNavigate($target)", null)
+        }
+    }
+
+    private fun tryStartNative(source: Showcase, tries: Int = 24) {
+        if (source !== showcase || !ready || !autoNative || playing || profilePage != null ||
+            admin != null || about != null || picking) return
+        source.view.evaluateJavascript("!!(document.querySelector('main.home .rail__avatar') && window.touchNavigate)") { ok ->
+            if (source !== showcase || !autoNative || playing || !ready || profilePage != null ||
+                admin != null || about != null || picking) return@evaluateJavascript
+            if (ok == "true") displayNative("all")
+            else if (tries > 0) source.view.postDelayed({ tryStartNative(source,tries-1) },250)
+        }
+    }
+
     private var playing = false
     private var enteringPip = false
     private var picking = false
@@ -180,6 +231,7 @@ class MainActivity : ComponentActivity() {
         }
         queued = null
         if (action == TouchAction.Server) return addServer()
+        val fromNative = showingNative
         if (about != null) hideAbout()
         if (admin != null) hideAdmin()
         if (profilePage != null) hideProfile()
@@ -188,6 +240,33 @@ class MainActivity : ComponentActivity() {
             androidx.core.view.WindowCompat.getInsetsController(window, opened.view)
                 .hide(androidx.core.view.WindowInsetsCompat.Type.ime())
             opened.view.evaluateJavascript("document.activeElement && document.activeElement.blur()", null)
+        }
+        if (action.key == null && action != TouchAction.Pip && !playing) {
+            val mode = when (action) {
+                TouchAction.Home -> "all"
+                TouchAction.Discover -> "discover"
+                TouchAction.Search -> "search"
+                TouchAction.Library -> "library"
+                TouchAction.Movies -> "movies"
+                TouchAction.Series -> "series"
+                TouchAction.Catalog -> "catalog"
+                TouchAction.Mine -> "watchlist"
+                TouchAction.Player -> "continue"
+                else -> null
+            }
+            if (mode != null && !autoNative) {
+                displayNative(mode)
+                return
+            }
+            if (fromNative) {
+                underProfile = true
+                hideNative()
+            }
+            if (action == TouchAction.Profiles) {
+                native?.clear()
+                autoNative = true
+                underProfile = false
+            }
         }
         when (action) {
             TouchAction.Discover -> {
@@ -258,6 +337,7 @@ class MainActivity : ComponentActivity() {
             send = { showcase?.send(it) },
             onActiveChanged = { active ->
                 if (active) {
+                    if (showingNative) hideNative()
                     hideAbout()
                     hideAdmin()
                     hideProfile()
@@ -367,11 +447,18 @@ class MainActivity : ComponentActivity() {
     private fun openShowcase(base: String) {
         val opened = Showcase(this, base, BuildConfig.VERSION_NAME, profile, ShowcaseEvents(base))
         showcase = opened
+        autoNative = true
+        showingNative = false
+        underProfile = false
+        returnToNative = false
+        val pages = NativeScreens(this, base, ::serverScreen, nav::update)
+        native = pages
         nav.visibility = View.VISIBLE
         menu.visibility = View.GONE
         content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(opened.view, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+            addView(pages.view, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
             addView(nav, MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         }
         root.addView(content, MATCH_PARENT, MATCH_PARENT)
@@ -394,6 +481,9 @@ class MainActivity : ComponentActivity() {
         showcase = null
         keepScreenOn(false)
         root.removeView(menu)
+        native?.view?.disposeComposition()
+        native?.api?.clear()
+        native = null
         content.removeAllViews()
         root.removeView(content)
         opened.destroy()
@@ -420,12 +510,27 @@ class MainActivity : ComponentActivity() {
         override fun onRoute(route: String) {
             lastRoute = if (route == "/mine") mineRoute else route
             if (picking && route.startsWith("/title/")) closePicker()
-            if (!picking && profilePage == null && admin == null && about == null) nav.update(lastRoute)
+            val path = route.substringBefore('?')
+            if (path == "/connect" || path == "/profiles" || path == "/guest/login") {
+                if (showingNative) hideNative()
+                native?.clear()
+                autoNative = true
+                returnToNative = false
+            }
+            if (!picking && profilePage == null && admin == null && about == null) {
+                if (path == "/" && !playing) {
+                    if (returnToNative) displayNative()
+                    else if (autoNative) showcase?.let { tryStartNative(it) }
+                    else if (!showingNative) displayNative("all")
+                }
+                if (!showingNative) nav.update(lastRoute)
+            }
         }
         override fun onTouchReady(source: Showcase) {
             if (source !== showcase || ready) return
             ready = true
             queued?.let(::selectAction)
+            tryStartNative(source)
         }
 
         override fun onPageStarted() {
@@ -453,12 +558,21 @@ class MainActivity : ComponentActivity() {
                 menu.isOpen -> menu.dismiss()
                 about != null -> selectAction(TouchAction.Profile)
                 admin != null -> admin?.back()
-                profilePage != null -> hideProfile()
-                picking -> closePicker()
+                profilePage != null -> {
+                    hideProfile()
+                    if (underProfile && !autoNative) displayNative()
+                    underProfile = false
+                }
+                showingNative -> if (native?.back() != true) moveTaskToBack(true)
+                picking -> {
+                    closePicker()
+                    if (returnToNative) displayNative()
+                }
                 opened != null && ready && !playing -> {
                     opened.view.evaluateJavascript("window.touchAtRoot && window.touchAtRoot()") { atRoot ->
                         if (opened !== showcase || admin != null || profilePage != null || picking) return@evaluateJavascript
-                        if (atRoot == "true") moveTaskToBack(true)
+                        if (atRoot == "true" && returnToNative) displayNative()
+                        else if (atRoot == "true") moveTaskToBack(true)
                         else if (!opened.back()) selectAction(TouchAction.Home)
                     }
                 }

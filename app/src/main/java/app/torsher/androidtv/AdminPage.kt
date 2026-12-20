@@ -50,7 +50,35 @@ class AdminPage(
 
     init {
         setBackgroundColor(Color.BLACK)
-        addView(web, MATCH_PARENT, MATCH_PARENT)
+        val dp = resources.displayMetrics.density
+        val height = (48 * dp).toInt()
+        addView(web, LayoutParams(MATCH_PARENT, MATCH_PARENT).apply { topMargin = height })
+        val bar = android.widget.LinearLayout(context).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(Color.BLACK)
+        }
+        val onest = androidx.core.content.res.ResourcesCompat.getFont(context, R.font.onest)
+        bar.addView(android.widget.TextView(context).apply {
+            typeface = onest
+            text = "‹  " + context.getString(R.string.nav_profile)
+            textSize = 16f
+            gravity = Gravity.CENTER_VERTICAL
+            setTextColor(Color.rgb(232,184,74))
+            setPadding((16*dp).toInt(),0,(16*dp).toInt(),0)
+            isFocusable = true
+            setOnClickListener { close() }
+        }, WRAP_CONTENT, MATCH_PARENT)
+        bar.addView(android.widget.TextView(context).apply {
+            typeface = onest
+            text = base?.let(::displayAddress).orEmpty()
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            gravity = Gravity.CENTER_VERTICAL or Gravity.END
+            setTextColor(Color.LTGRAY)
+            setPadding(0,0,(16*dp).toInt(),0)
+            textSize = 13f
+        }, MATCH_PARENT,MATCH_PARENT)
+        addView(bar, MATCH_PARENT, height)
         activity.lifecycle.addObserver(this)
         if (base != null) open(base) else post { if (!disposed) close() }
     }

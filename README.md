@@ -3,23 +3,23 @@
   <h1>Torsher Touch</h1>
   <p>Неофициальный клиент <a href="https://github.com/torsher-app/torsher/">Torsher</a> для Android со встроенным плеером и панелью управления.</p>
   <p>
-    <a href="https://github.com/onedering/torsher-touch/releases/tag/v1.11.0-preview.4"><img alt="1.11.0 Preview 4" src="https://img.shields.io/badge/1.11.0-Preview%204-E8B84A"></a>
+    <a href="https://github.com/onedering/torsher-touch/releases/tag/v1.11.0-preview.5"><img alt="1.11.0 Preview 5" src="https://img.shields.io/badge/1.11.0-Preview%205-E8B84A"></a>
     <img alt="Android 7.0 и новее" src="https://img.shields.io/badge/Android-7.0%2B-3DDC84">
     <a href="LICENSE"><img alt="AGPL-3.0" src="https://img.shields.io/badge/License-AGPL--3.0-576CBC"></a>
   </p>
   <p>
-    <strong><a href="https://github.com/onedering/torsher-touch/releases/download/v1.11.0-preview.4/Torsher-Touch-1.11.0-preview4.apk">Скачать APK · 8,7 МиБ</a></strong> ·
-    <a href="https://github.com/onedering/torsher-touch/releases/download/v1.11.0-preview.4/SHA256SUMS.txt">SHA-256</a> ·
+    <strong><a href="https://github.com/onedering/torsher-touch/releases/download/v1.11.0-preview.5/Torsher-Touch-1.11.0-preview5.apk">Скачать APK · 8,8 МиБ</a></strong> ·
+    <a href="https://github.com/onedering/torsher-touch/releases/download/v1.11.0-preview.5/SHA256SUMS.txt">SHA-256</a> ·
     <a href="https://github.com/onedering/torsher-touch/releases">Все версии</a>
   </p>
 </div>
 
 > [!NOTE]
-> Preview 4 подписана тестовым ключом. Автоматические тесты прошли. Проверка на реальных телефонах и планшетах пока не завершена.
+> Preview 5 подписана тестовым ключом. Автоматические тесты прошли. Проверка на реальных телефонах и планшетах пока не завершена.
 
 ## Первый запуск
 
-Понадобятся работающий [сервер Torsher](https://github.com/torsher-app/torsher/), Android 7.0 или новее и актуальный Android System WebView. Клиент рассчитан на сервер версии 1.11.0. При обновлении с Preview 1, 2 или 3 установи новый APK поверх предыдущего.
+Понадобятся работающий [сервер Torsher](https://github.com/torsher-app/torsher/), Android 7.0 или новее и актуальный Android System WebView. Клиент рассчитан на сервер версии 1.11.0. При обновлении с Preview 1–4 установи новый APK поверх предыдущего.
 
 1. Установи APK. Приложение появится под именем **Torsher Touch** и может работать рядом с клиентом для Android TV.
 2. Введи адрес сервера, например `https://media.example`, и нажми **Подключиться**. Адрес сохранится на устройстве.
@@ -50,7 +50,11 @@
 | Плеер | Воспроизведение, пауза, перемотка и возврат к карточке |
 | Панель управления | Настройки сервера, источники, хранилище и выбор файла с устройства |
 
-Клиент гибридный. Профиль, список серверов и нижняя навигация написаны на Kotlin. Витрина и панель загружаются с сервера в отдельных WebView. Видео воспроизводит Android Media3. Поиск источников, загрузки и кэш видео остаются на сервере. Для постеров используется HTTP-кэш WebView с повторной загрузкой при временных ошибках. В панели пока недоступны переходы на внешние сайты и скачивание файлов.
+### Как устроено приложение
+
+- Главная, поиск, каталог, подбор, карточки тайтлов, «Продолжить» и список на будущее реализованы на Kotlin и Jetpack Compose. Эти экраны получают данные из API Torsher. Ряды главной хранятся в памяти до 30 секунд с проверкой профиля, для изображений выделено до 16 МиБ.
+- Видеопоток воспроизводит Android Media3. Выбор источников, управление воспроизведением, авторизация, расширенные действия, часть экранов библиотеки и настройки пока используют интерфейс Torsher в WebView. Приложение использует сессию витрины для запросов к своему серверу.
+- Панель управления открывается в отдельном встроенном WebView с кнопкой возврата в профиль, адресом сервера и общей нижней навигацией. Внешние ссылки и скачивание файлов в панели пока недоступны.
 
 > [!IMPORTANT]
 > Без указания схемы клиент использует HTTP. Для передачи пароля выбирай HTTPS. На общем устройстве выходи из панели после настройки. Смена сервера сохраняет сеанс предыдущего адреса.

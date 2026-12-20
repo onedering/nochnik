@@ -1,0 +1,29 @@
+name: Publish Torsher Touch 1.11.0 preview 5
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/preview5.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'onedering/torsher-touch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify the signed APK and publish preview 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: onedering/torsher-touch
+          REV: ${{ github.sha }}
+          TAG: v1.11.0-preview.5
+          APK: Torsher-Touch-1.11.0-preview5.apk
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 "https://raw.githubusercontent.com/$GH_REPO/$REV/downloads/$APK" -o "$APK"
+          echo "27283f9a99086dfccfd92bbf5529fe702e72006f88b67e6e4f6146b75ef1cd3b  $APK" > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+          gh release create "$TAG" "$APK" SHA256SUMS.txt --target "$REV" --prerelease \
+            --title "Torsher Touch 1.11.0 Preview 5" \
+            --notes "Первый каталог на Kotlin и Jetpack Compose. Нативные главная, поиск, подбор, карточка, списки «Буду смотреть» и «Продолжить». Панель открывается внутри приложения. Вход, выбор источников, расширенные действия и управление видео ещё используют WebView. Нужен Torsher 1.11.0. Сборка для проверки на телефоне и планшете. Устанавливается поверх Preview 4."

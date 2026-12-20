@@ -2,3 +2,4 @@
 faad4536368eb0669d065eece7bd0b95f5ef28e57834b55eb51cf641f22207c7  Torsher-Touch-1.11.0-preview2.apk
 7541cc08f2d2abfdf9692b4027ba4df95d5feca427ec22934424063c88050656  Torsher-Touch-1.11.0-preview3.apk
 8b62515ef8b958fc010714407a062a93e3abfc211a647d023dead0037b6b3448  Torsher-Touch-1.11.0-preview4.apk
+27283f9a99086dfccfd92bbf5529fe702e72006f88b67e6e4f6146b75ef1cd3b  Torsher-Touch-1.11.0-preview5.apk
