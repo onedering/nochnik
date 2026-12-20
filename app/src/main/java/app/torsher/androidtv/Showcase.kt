@@ -35,6 +35,7 @@ class Showcase(
         fun onLoadFailed()
 
         /** Началась новая страница: прежняя больше не управляет плеером */
+        fun onRoute(route: String)
         fun onPageStarted()
 
         /** Процесс рендера WebView завершился: этот WebView больше не жилец */
@@ -43,7 +44,8 @@ class Showcase(
 
     val view = WebView(context)
 
-    private val touchScript = context.assets.open("touch.js").bufferedReader().use { it.readText() }
+    private fun asset(name: String) = view.context.assets.open(name).bufferedReader().use { it.readText() }
+    private val touchScript = (asset("touch.js") + "\n" + asset("discover.js")).replace("\"/*MOBILE_CSS*/\"", JSONObject.quote(asset("mobile.css")))
     private val origin = originOf(base)
     private var reply: JavaScriptReplyProxy? = null
 
@@ -144,6 +146,10 @@ class Showcase(
             // Новая страница — новый документ: мост подключится заново, когда она пришлёт ready
             reply = null
             events.onPageStarted()
+        }
+
+        override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
+            if (isServerPage(Uri.parse(url))) events.onRoute(url.substringAfter('#', "/"))
         }
 
         override fun onPageFinished(view: WebView, url: String) {

@@ -202,15 +202,22 @@ class NativePlayer(
      * Кадр вписывается в экран с сохранением пропорций, как `object-fit:
      * contain` у `<video>`: поверхность встаёт по центру, поля остаются чёрными.
      */
+    fun onBoundsChanged() {
+        player?.videoSize?.let(::fit)
+    }
+
     private fun fit(size: VideoSize) {
         val parent = surface.parent as? View ?: return
         if (size.width == 0 || size.height == 0 || parent.width == 0 || parent.height == 0) return
 
+        val availableWidth = parent.width - parent.paddingLeft - parent.paddingRight
+        val availableHeight = parent.height - parent.paddingTop - parent.paddingBottom
+        if (availableWidth <= 0 || availableHeight <= 0) return
         val (width, height) = containSize(
             size.width * size.pixelWidthHeightRatio,
             size.height.toFloat(),
-            parent.width,
-            parent.height,
+            availableWidth,
+            availableHeight,
         )
         surface.layoutParams = FrameLayout.LayoutParams(width, height, Gravity.CENTER)
     }

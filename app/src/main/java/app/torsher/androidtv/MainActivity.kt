@@ -2,7 +2,7 @@ package app.torsher.androidtv
 
 import android.graphics.Color
 import android.content.Intent
-import android.content.pm.ActivityInfo
+import android.widget.LinearLayout
 import android.os.Bundle
 import android.view.SurfaceView
 import android.view.View
@@ -23,11 +23,32 @@ import kotlinx.coroutines.launch
  * поверх них. Поведение экрана адреса — как у обёртки webOS.
  */
 class MainActivity : ComponentActivity() {
+    private val nav by lazy { MobileNav(this, ::selectAction) }
+    private lateinit var content: LinearLayout
     private val menu by lazy { TouchMenu(this, ::selectAction) }
+
+    private var picking = false
+    private fun closePicker() {
+        picking = false
+        showcase?.view?.let { web ->
+            web.evaluateJavascript("window.touchPick && window.touchPick(false)", null)
+            nav.update(web.url.orEmpty().substringAfter('#', "/"))
+        }
+    }
 
     private fun selectAction(action: TouchAction) {
         val opened = showcase ?: return
+        if (picking) closePicker()
         when (action) {
+            TouchAction.Discover -> {
+                opened.view.evaluateJavascript("!!(window.touchPick && window.touchPick(true))") {
+                    if (it == "true" && showcase === opened) {
+                        picking = true
+                        nav.update("/discover")
+                    }
+                }
+            }
+            TouchAction.More -> menu.showOptions()
             TouchAction.Panel -> startActivity(Intent(this, PanelActivity::class.java))
             TouchAction.Server -> showAddress()
             else -> {
@@ -72,6 +93,8 @@ class MainActivity : ComponentActivity() {
             send = { showcase?.send(it) },
             onActiveChanged = { active ->
                 menu.playing = active
+                menu.visibility = if (active) View.VISIBLE else View.GONE
+                nav.visibility = if (active) View.GONE else View.VISIBLE
                 surface.visibility = if (active) View.VISIBLE else View.GONE
                 // Поля вокруг кадра — чёрные, как фон плеера витрины
                 root.setBackgroundColor(if (active) Color.BLACK else Color.TRANSPARENT)
@@ -79,9 +102,14 @@ class MainActivity : ComponentActivity() {
             },
         )
         root = FrameLayout(this).apply {
-            fitDevice()
+            fitDevice { keyboard ->
+                nav.visibility = if (keyboard || menu.playing) View.GONE else View.VISIBLE
+            }
             addView(surface, MATCH_PARENT, MATCH_PARENT)
             addView(shell, MATCH_PARENT, MATCH_PARENT)
+        }
+        root.addOnLayoutChangeListener { _, _, _, right, bottom, _, _, oldRight, oldBottom ->
+            if (right != oldRight || bottom != oldBottom) player.onBoundsChanged()
         }
         setContentView(root)
         onBackPressedDispatcher.addCallback(this, back)
@@ -127,7 +155,6 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun showAddress(input: String? = null, error: String? = null) {
-        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         attempt++
         closeShowcase()
         screen.value = ShellScreen.Address(input ?: store.load()?.let(::displayAddress).orEmpty(), error)
@@ -160,10 +187,16 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openShowcase(base: String) {
-        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         val opened = Showcase(this, base, BuildConfig.VERSION_NAME, profile, ShowcaseEvents(base))
         showcase = opened
-        root.addView(opened.view, MATCH_PARENT, MATCH_PARENT)
+        nav.visibility = View.VISIBLE
+        menu.visibility = View.GONE
+        content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(opened.view, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+            addView(nav, MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        }
+        root.addView(content, MATCH_PARENT, MATCH_PARENT)
         root.addView(menu)
         shell.visibility = View.GONE
         opened.load()
@@ -172,10 +205,12 @@ class MainActivity : ComponentActivity() {
     private fun closeShowcase() {
         val opened = showcase ?: return
         player.release()
+        picking = false
         showcase = null
         keepScreenOn(false)
         root.removeView(menu)
-        root.removeView(opened.view)
+        content.removeAllViews()
+        root.removeView(content)
         opened.destroy()
         shell.visibility = View.VISIBLE
     }
@@ -196,6 +231,10 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        override fun onRoute(route: String) {
+            if (picking) closePicker()
+            nav.update(route)
+        }
         override fun onPageStarted() = player.release()
 
         // Система убила рендер WebView (обычно нехватка памяти на слабой
@@ -214,6 +253,7 @@ class MainActivity : ComponentActivity() {
         override fun handleOnBackPressed() {
             val opened = showcase
             when {
+                picking -> closePicker()
                 opened != null -> if (!opened.back()) finish()
                 // Back на экране подключения возвращает к адресу, как на webOS
                 screen.value is ShellScreen.Connecting -> showAddress()

@@ -32,13 +32,14 @@ fun allowsPanelUrl(base: String, target: String): Boolean = runCatching {
     originOf(normalized) == originOf(base) && (path == root || path.startsWith("$root/"))
 }.getOrDefault(false)
 
-fun View.fitDevice() {
+fun View.fitDevice(onKeyboard: (Boolean) -> Unit = {}) {
     ViewCompat.setOnApplyWindowInsetsListener(this) { v, insets ->
         val safe = insets.getInsets(
             WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or
                 WindowInsetsCompat.Type.ime(),
         )
         v.setPadding(safe.left, safe.top, safe.right, safe.bottom)
+        onKeyboard(insets.isVisible(WindowInsetsCompat.Type.ime()))
         WindowInsetsCompat.CONSUMED
     }
 }

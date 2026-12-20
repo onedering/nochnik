@@ -11,4 +11,13 @@
   <string name="touch_rewind">Перемотать назад</string>
   <string name="touch_forward">Перемотать вперёд</string>
   <string name="touch_leave">Вернуться к фильму</string>
+  <string name="nav_more">Ещё</string>
+  <string name="nav_movies">Фильмы</string>
+  <string name="nav_series">Сериалы</string>
+  <string name="nav_catalog">Каталог</string>
+  <string name="nav_settings">Настройки</string>
+  <string name="nav_profiles">Профили</string>
+  <string name="nav_library">Библиотека</string>
+  <string name="nav_videos">Домашние видео</string>
+  <string name="nav_discover">Что посмотреть</string>
 </resources>

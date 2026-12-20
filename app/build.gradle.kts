@@ -28,7 +28,7 @@ android {
         // 37 требует запрашивать доступ к локальной сети (ACCESS_LOCAL_NETWORK)
         targetSdk = 36
         versionName = productVersion
-        versionCode = versionCodeOf(productVersion) * 100 + 1
+        versionCode = versionCodeOf(productVersion) * 100 + 2
     }
 
     signingConfigs {

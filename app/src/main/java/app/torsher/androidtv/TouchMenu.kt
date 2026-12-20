@@ -16,8 +16,16 @@ import kotlin.math.roundToInt
 enum class TouchAction(val label: Int, val path: String? = null, val key: Int? = null) {
     Home(R.string.touch_home, "/"),
     Search(R.string.touch_search, "/search"),
-    Library(R.string.touch_library, "/library"),
+    Library(R.string.nav_library, "/library"),
     Mine(R.string.touch_mine, "/mine"),
+    Discover(R.string.nav_discover),
+    More(R.string.nav_more),
+    Movies(R.string.nav_movies, "/movies"),
+    Series(R.string.nav_series, "/series"),
+    Catalog(R.string.nav_catalog, "/catalog"),
+    Videos(R.string.nav_videos, "/home-video"),
+    Settings(R.string.nav_settings, "/settings"),
+    Profiles(R.string.nav_profiles, "/profiles"),
     Panel(R.string.touch_panel),
     Server(R.string.shell_change_address),
     Toggle(R.string.touch_toggle, key = 179),
@@ -47,11 +55,12 @@ class TouchMenu(context: Context, private val choose: (TouchAction) -> Unit) : T
         if (playing) postDelayed(fade, 2800)
     }
 
-    private fun showOptions() {
+    fun showOptions() {
         val actions = if (playing) {
             listOf(TouchAction.Toggle, TouchAction.Rewind, TouchAction.Forward, TouchAction.Back, TouchAction.Panel)
         } else {
-            listOf(TouchAction.Home, TouchAction.Search, TouchAction.Library, TouchAction.Mine, TouchAction.Panel, TouchAction.Server)
+            listOf(TouchAction.Panel, TouchAction.Library, TouchAction.Movies, TouchAction.Series, TouchAction.Catalog,
+                TouchAction.Videos, TouchAction.Profiles, TouchAction.Settings, TouchAction.Server)
         }
         AlertDialog.Builder(context, android.R.style.Theme_Material_Dialog_Alert)
             .setItems(actions.map { context.getString(it.label) }.toTypedArray()) { _, which -> choose(actions[which]) }
