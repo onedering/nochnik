@@ -1,5 +1,7 @@
 package app.torsher.androidtv
 
+import androidx.core.net.toUri
+
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Color
@@ -158,14 +160,14 @@ class Showcase(
         }
 
         override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
-            if (isServerPage(Uri.parse(url))) events.onRoute(url.substringAfter('#', "/"))
+            if (isServerPage(url.toUri())) events.onRoute(url.substringAfter('#', "/"))
         }
 
         override fun onPageFinished(view: WebView, url: String) {
             // Клавиши пульта получает только WebView в фокусе: до прикрепления к
             // окну requestFocus не срабатывает, поэтому просим его после загрузки
             if (!view.hasFocus()) view.requestFocus()
-            if (isServerPage(Uri.parse(url))) view.evaluateJavascript(touchScript + "\n!!(window.touchNavigate && window.touchPick)") { ready ->
+            if (isServerPage(url.toUri())) view.evaluateJavascript(touchScript + "\n!!(window.touchNavigate && window.touchPick)") { ready ->
                 if (ready == "true") events.onTouchReady(this@Showcase)
             }
         }

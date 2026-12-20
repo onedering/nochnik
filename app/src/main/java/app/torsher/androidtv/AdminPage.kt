@@ -1,5 +1,7 @@
 package app.torsher.androidtv
 
+import androidx.core.view.isVisible
+
 import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.res.ColorStateList
@@ -25,10 +27,11 @@ import java.util.UUID
 
 /** The panel supplies its own mobile header. MainActivity keeps the tab strip and insets. */
 @SuppressLint("SetJavaScriptEnabled")
-class AdminPage(
-    private val activity: MainActivity,
-    private val close: () -> Unit,
-) : FrameLayout(activity), DefaultLifecycleObserver {
+class AdminPage @JvmOverloads constructor(
+    context: android.content.Context,
+    private val close: () -> Unit = {},
+) : FrameLayout(context), DefaultLifecycleObserver {
+    private val activity = requireNotNull(context as? androidx.activity.ComponentActivity)
     private val base = ServerStore(activity).load()
     private val web = WebView(activity)
     private var disposed = false
@@ -60,7 +63,7 @@ class AdminPage(
         val onest = androidx.core.content.res.ResourcesCompat.getFont(context, R.font.onest)
         bar.addView(android.widget.TextView(context).apply {
             typeface = onest
-            text = "‹  " + context.getString(R.string.nav_profile)
+            text = context.getString(R.string.touch_back_label, context.getString(R.string.nav_profile))
             textSize = 16f
             gravity = Gravity.CENTER_VERTICAL
             setTextColor(Color.rgb(232,184,74))
@@ -115,7 +118,7 @@ class AdminPage(
         web.webChromeClient = object : WebChromeClient() {
             override fun onProgressChanged(view: WebView, newProgress: Int) {
                 line.progress = newProgress
-                line.visibility = if (newProgress in 1..99 && view.visibility == VISIBLE) VISIBLE else GONE
+                line.isVisible = newProgress in 1..99 && view.isVisible
             }
 
             override fun onShowFileChooser(
@@ -152,7 +155,7 @@ class AdminPage(
 
     fun back() {
         if (disposed) return
-        if (web.visibility == VISIBLE && web.canGoBack()) web.goBack() else close()
+        if (web.isVisible && web.canGoBack()) web.goBack() else close()
     }
 
     override fun onPause(owner: LifecycleOwner) = web.onPause()

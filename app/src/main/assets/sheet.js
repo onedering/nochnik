@@ -21,9 +21,18 @@
       await Promise.resolve();
     }
   };
+  // Vue replaces the panel when opening a submenu. Animate only the first entry.
+  let current = null;
   function decorate() {
     const panel = root.querySelector('.options__panel');
-    if (!panel) return;
+    if (!panel) {
+      current = null;
+      return;
+    }
+    if (panel !== current) {
+      panel.parentElement.classList.toggle('tt-enter', !current);
+      current = panel;
+    }
     if (!panel.querySelector('.tt-close')) {
       const close = document.createElement('button');
       close.type='button';

@@ -11,6 +11,8 @@ import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.core.graphics.toColorInt
+import androidx.core.view.isNotEmpty
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -22,7 +24,11 @@ fun android.app.Activity.immersive() {
     controls.hide(WindowInsetsCompat.Type.systemBars())
 }
 
-class ProfilePage(context: Context, private val select: (TouchAction) -> Unit, private val connect: (String) -> Unit) : ScrollView(context) {
+class ProfilePage @JvmOverloads constructor(
+    context: Context,
+    private val select: (TouchAction) -> Unit = {},
+    private val connect: (String) -> Unit = {},
+) : ScrollView(context) {
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
     private val onest = androidx.core.content.res.ResourcesCompat.getFont(context, R.font.onest)
     private val amber = Color.rgb(232, 184, 74)
@@ -83,7 +89,7 @@ class ProfilePage(context: Context, private val select: (TouchAction) -> Unit, p
         } else if (watchlist >= 0) {
             metric(R.string.stats_watchlist, watchlist.toString())
         }
-        if (metrics.childCount > 0) metrics.visibility = View.VISIBLE
+        if (metrics.isNotEmpty()) metrics.visibility = View.VISIBLE
     }
 
     // evaluateJavascript cannot await a Promise. Only read results for this page instance.
@@ -119,7 +125,7 @@ class ProfilePage(context: Context, private val select: (TouchAction) -> Unit, p
         val title = viewer?.optString("name")?.trim().orEmpty().ifEmpty { context.getString(R.string.nav_viewer) }
         name.text = title
         initial.text = title.substring(0, title.offsetByCodePoints(0, 1)).uppercase()
-        val color = runCatching { Color.parseColor(viewer?.optString("color").orEmpty()) }.getOrDefault(Color.rgb(85, 56, 149))
+        val color = runCatching { viewer?.optString("color").orEmpty().toColorInt() }.getOrDefault(Color.rgb(85, 56, 149))
         initial.background = rounded(color, 50).apply { setStroke(dp(4), Color.BLACK) }
     }
 
@@ -174,7 +180,8 @@ class ProfilePage(context: Context, private val select: (TouchAction) -> Unit, p
                 for (address in store.servers()) {
                     val current = address == store.load()
                     rows.addView(label(R.string.touch_servers, 15f, if (current) amber else Color.WHITE).apply {
-                        text = (if (current) "✓  " else "") + displayAddress(address)
+                        val display = displayAddress(address)
+                        text = if (current) context.getString(R.string.touch_current_server, display) else display
                         setPadding(dp(16), dp(12), dp(16), dp(12))
                         minimumHeight = dp(52)
                         if (!current) setOnClickListener { connect(address) }
@@ -187,7 +194,19 @@ class ProfilePage(context: Context, private val select: (TouchAction) -> Unit, p
                     isFocusable = true
                     setPadding(dp(16), dp(10), dp(16), dp(10))
                     minimumHeight = dp(54)
-                    addView(label(action.label, 16f), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+                    if (action == TouchAction.Library) contentDescription = context.getString(R.string.touch_library)
+                    val titleView = label(action.label, 16f).apply {
+                        val icon = when (action) {
+                            TouchAction.Mine -> R.drawable.nav_mine
+                            TouchAction.Library -> R.drawable.nav_library
+                            else -> 0
+                        }
+                        if (icon != 0) {
+                            setCompoundDrawablesRelativeWithIntrinsicBounds(icon, 0, 0, 0)
+                            compoundDrawablePadding = dp(10)
+                        }
+                    }
+                    addView(titleView, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
                     addView(TextView(context).apply {
                         text = "›"
                         textSize = 22f

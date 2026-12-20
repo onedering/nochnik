@@ -37,4 +37,6 @@
   <string name="check_address">Checking…</string>
   <string name="touch_pip">Picture in picture</string>
   <string name="pip_denied">Allow picture in picture in Android settings</string>
+  <string name="touch_current_server" translatable="false">✓\u0020\u0020%1$s</string>
+  <string name="touch_back_label" translatable="false">‹\u0020\u0020%1$s</string>
 </resources>

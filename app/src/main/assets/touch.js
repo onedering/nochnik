@@ -124,8 +124,12 @@
 (() => {
   if (window.touchAtRoot) return;
   const overlay = '.tt-picker, [role="dialog"], .modal, .side-panel, .title-actions, .options, .screensaver';
-  window.touchAtRoot = () => (location.hash.split('?')[0] || '#/') === '#/' &&
-    !!document.querySelector('main.home') && !document.querySelector(overlay);
+  window.touchAtRoot = title => {
+    if (document.querySelector(overlay + ',.panel,.overview')) return false;
+    const path = location.hash.slice(1).split('?')[0] || '/';
+    if (title && title === path && document.querySelector('main.title')) return true;
+    return path === '/' && !!document.querySelector('main.home');
+  };
   let start;
   document.addEventListener('touchstart', event => {
     start = null;

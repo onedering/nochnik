@@ -11,19 +11,20 @@
       const response = await fetch(url, {
         signal: owner.signal, credentials: 'same-origin', cache: 'no-store', mode: 'same-origin'
       });
-      if (!response.ok) throw Error('stats unavailable');
+      if (!response.ok) throw Object.assign(Error('stats unavailable'), {status: response.status});
       return response.json();
     }
     try {
       const profiles = await read('profiles');
       const id = profiles.selected && profiles.currentId;
+      if (!id || (cache && cache.id !== id)) cache = null;
       if (!id) return {};
       if (cache && cache.id === id && cache.until > Date.now()) return cache.value;
       const lang = (document.documentElement.lang || 'ru').replace('_', '-');
       const query = {expectedProfileId: id, language: lang === 'ru' ? 'ru-RU' : lang};
       const value = {};
       const counts = await read('mine/v1/section-counts', query);
-      if (counts.profileId !== id) return {};
+      if (counts.profileId !== id) { cache = null; return {}; }
       for (const field of ['watched', 'watchlist']) {
         const n = counts.counts && counts.counts[field];
         if (Number.isSafeInteger(n) && n >= 0) value[field] = n;
@@ -34,9 +35,12 @@
       for (let i = 0; i < 30; i++) {
         const page = await read('mine/v1/diary', {
           ...query, limit: 40, ...(cursor ? {cursor, direction:'older'} : {})
-        }).catch(() => null);
+        }).catch(error => {
+          if ([401,403,409].includes(error.status)) throw error;
+          return null;
+        });
         if (!page) return value;
-        if (page.profileId !== id || !Array.isArray(page.entries)) return {};
+        if (page.profileId !== id || !Array.isArray(page.entries)) { cache = null; return {}; }
         for (const entry of page.entries) {
           if (entry.id && seen.has(entry.id)) continue;
           if (entry.id) seen.add(entry.id);
@@ -54,7 +58,8 @@
       }
       if (!owner.signal.aborted) cache = {id, value, until: Date.now() + 30000};
       return value;
-    } catch (_) {
+    } catch (error) {
+      if ([401,403,409].includes(error.status)) cache = null;
       return {};
     } finally {
       clearTimeout(timeout);

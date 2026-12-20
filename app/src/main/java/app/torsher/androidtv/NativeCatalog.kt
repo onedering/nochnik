@@ -17,17 +17,29 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
+// Only rewrite public sizes supported by Torsher's /api/img route. Never alter signed URLs.
+private val thumbnail = Regex("""^(/api/img/)(w342|w780|w1280)(/[\w-]+\.(?:jpg|jpeg|webp|png))$""")
+internal fun previewPath(path: String): String? {
+    val (_, size, file) = thumbnail.matchEntire(path)?.destructured ?: return null
+    return "/api/img/" + (if (size == "w342") "w185" else "w300") + file
+}
+
 /** One instance per normalized Torsher server. The WebView owns login and session renewal. */
-class NativeCatalog(
+class NativeCatalog internal constructor(
     val base: String,
+    private val jsonLoader: (suspend (URI) -> JSONObject)? = null,
     private val cookieFor: (String) -> String? = { CookieManager.getInstance().getCookie(it) }
 ) {
     private fun encode(value: String) = URLEncoder.encode(value,"UTF-8").replace("+","%20")
-    class Failure(val status: Int) : IOException("Torsher HTTP $status")
+    class Failure(val status: Int) : IOException("Torsher HTTP $status") {
+        val sessionChanged get() = status == 401 || status == 403 || status == 409
+    }
 
     private val root = URI(base.trimEnd('/') + "/").also {
         require(it.scheme in setOf("http", "https") && !it.host.isNullOrEmpty())
@@ -35,14 +47,25 @@ class NativeCatalog(
     }
     private val epoch = AtomicLong()
     private val imageSlots = Semaphore(3)
+    // Same URL waits for the first decoder. A fixed number of locks bounds memory.
+    private val imageLocks = Array(32) { Mutex() }
     private val artwork = object : LruCache<String, Bitmap>(16 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
     }
-    private data class Viewer(val id: String, val language: String)
-    private data class CachedHome(val viewer: Viewer, val expires: Long, val payload: JSONObject)
+    internal data class Viewer(val id: String, val language: String, val epoch: Long)
+    internal data class Home(val viewer: Viewer, val payload: JSONObject)
+    private data class CachedHome(val page: Home, val expires: Long)
     private val homes = mutableMapOf<String, CachedHome>()
+    private var rowVersion = 0L
 
-    /** Call on logout, profile switch or return from playback. */
+    /** Playback changes resume positions but does not invalidate artwork. */
+    @Synchronized
+    fun invalidateRows() {
+        rowVersion++
+        homes.clear()
+    }
+
+    /** Invalidate pending responses and drop per-viewer memory on a session change. */
     @Synchronized
     fun clear() {
         epoch.incrementAndGet()
@@ -109,7 +132,7 @@ class NativeCatalog(
             val query = params.entries.joinToString("&") { (k, v) -> encode(k) + "=" + encode(v) }
             val uri = resolve(path.drop(1) + if (query.isEmpty()) "" else "?$query")
             require(uri.rawPath.startsWith(root.rawPath + "api/"))
-            val result = JSONObject(read(uri, false).toString(Charsets.UTF_8))
+            val result = jsonLoader?.invoke(uri) ?: JSONObject(read(uri, false).toString(Charsets.UTF_8))
             val expected = params["expectedProfileId"]
             if (expected != null && result.has("profileId") && result.optString("profileId") != expected) {
                 throw Failure(409)
@@ -118,7 +141,8 @@ class NativeCatalog(
             result
         }
 
-    private suspend fun viewer(): Viewer {
+    internal suspend fun viewer(): Viewer {
+        val version = epoch.get()
         val profiles = get("/api/profiles")
         val id = profiles.optString("currentId")
         if (!profiles.optBoolean("selected") || id.isBlank() || profiles.isNull("currentId")) throw Failure(403)
@@ -132,30 +156,34 @@ class NativeCatalog(
             "zh" -> "zh-CN"
             else -> "en-US"
         }
-        return Viewer(id, locale.takeIf { it.matches(Regex("[a-z]{2}-[A-Z]{2}")) } ?: fallback)
+        checkEpoch(version)
+        return Viewer(id, locale.takeIf { it.matches(Regex("[a-z]{2}-[A-Z]{2}")) } ?: fallback, version)
     }
 
-    suspend fun home(mode: String): JSONObject {
+    internal suspend fun home(mode: String): Home {
         require(mode in setOf("all", "movies", "series", "library"))
         val version = epoch.get()
         val active = viewer()
-        synchronized(this) {
+        val revision = synchronized(this) {
             checkEpoch(version)
             homes[mode]?.takeIf {
-                it.viewer == active && it.expires > SystemClock.elapsedRealtime()
-            }?.let { return it.payload }
+                it.page.viewer == active && it.expires > SystemClock.elapsedRealtime()
+            }?.let { return it.page }
+            rowVersion
         }
         val payload = get("/api/home", mapOf(
             "mode" to mode, "language" to active.language,
             "personalContinue" to "1", "expectedProfileId" to active.id,
         ))
+        val page = Home(active, payload)
         synchronized(this) {
             checkEpoch(version)
+            if (revision != rowVersion) throw CancellationException("Playback changed")
             if (payload.optJSONArray("rows") != null && payload.isNull("catalogError")) {
-                homes[mode] = CachedHome(active, SystemClock.elapsedRealtime() + 30_000, payload)
+                homes[mode] = CachedHome(page, SystemClock.elapsedRealtime() + 30_000)
             }
         }
-        return payload
+        return page
     }
 
     suspend fun search(query: String): List<JSONObject> {
@@ -168,27 +196,31 @@ class NativeCatalog(
         return (0 until items.length()).mapNotNull { items.optJSONObject(it) }
     }
 
-    suspend fun title(id: String): JSONObject {
+    // Details and extras belong to one user action. Keep the snapshot local
+    // to that action so a new screen still checks the current session.
+    internal suspend fun title(id: String, active: Viewer, extras: Boolean = false): JSONObject {
         require(id.isNotBlank() && id != "." && id != "..")
-        val version = epoch.get()
-        val response = get("/api/catalog/titles/" + encode(id).replace("%3A", ":"), mapOf("language" to viewer().language))
-        checkEpoch(version)
+        checkEpoch(active.epoch)
+        val path = "/api/catalog/titles/" + encode(id).replace("%3A", ":") + if (extras) "/extras" else ""
+        val response = get(path, mapOf("language" to active.language))
+        checkEpoch(active.epoch)
         return response
     }
 
-    suspend fun titleExtras(id: String): JSONObject {
-        require(id.isNotBlank() && id != "." && id != "..")
-        val version = epoch.get()
-        val response = get("/api/catalog/titles/" + encode(id).replace("%3A", ":") + "/extras", mapOf("language" to viewer().language))
-        checkEpoch(version)
-        return response
-    }
+    internal fun cachedImage(path: String): Bitmap? = artwork.get(path)
 
     suspend fun image(path: String): Bitmap? {
         if (path.isBlank()) return null
         val version = epoch.get()
         artwork.get(path)?.let { return it }
-        return imageSlots.withPermit {
+        return imageLocks[path.hashCode().and(imageLocks.lastIndex)].withLock {
+            checkEpoch(version)
+            artwork.get(path) ?: decodeImage(path, version)
+        }
+    }
+
+    private suspend fun decodeImage(path: String, version: Long): Bitmap? =
+        imageSlots.withPermit {
             withContext(Dispatchers.IO) {
                 checkEpoch(version)
                 artwork.get(path)?.let { return@withContext it }
@@ -221,5 +253,4 @@ class NativeCatalog(
                 }
             }
         }
-    }
 }

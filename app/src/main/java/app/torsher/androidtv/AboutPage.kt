@@ -5,7 +5,8 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.net.Uri
+import androidx.core.net.toUri
+import androidx.lifecycle.findViewTreeLifecycleOwner
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -64,7 +65,7 @@ private fun latestTouchRelease(): TouchRelease? {
 }
 
 @SuppressLint("SetTextI18n")
-class AboutPage(activity: MainActivity, close: () -> Unit) : ScrollView(activity) {
+class AboutPage @JvmOverloads constructor(activity: android.content.Context, close: () -> Unit = {}) : ScrollView(activity) {
     private var request: Job? = null
     private val amber = Color.rgb(232, 184, 74)
     private val muted = Color.rgb(174, 182, 198)
@@ -97,7 +98,7 @@ class AboutPage(activity: MainActivity, close: () -> Unit) : ScrollView(activity
 
     private fun open(url: String) {
         try {
-            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE))
+            context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()).addCategory(Intent.CATEGORY_BROWSABLE))
         } catch (_: RuntimeException) {
             Toast.makeText(context, "Не удалось открыть ссылку в браузере", Toast.LENGTH_SHORT).show()
         }
@@ -134,7 +135,7 @@ class AboutPage(activity: MainActivity, close: () -> Unit) : ScrollView(activity
         val check = button("Проверить обновления", true) {
             if (request?.isActive == true) return@button
             status.text = "Проверяем выпуски на GitHub…"
-            request = activity.lifecycleScope.launch {
+            request = findViewTreeLifecycleOwner()?.lifecycleScope?.launch {
                 val latest = withContext(Dispatchers.IO) {
                     runCatching { latestTouchRelease() }.getOrNull()
                 }

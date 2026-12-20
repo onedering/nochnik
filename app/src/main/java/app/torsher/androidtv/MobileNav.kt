@@ -19,7 +19,7 @@ internal fun tabFor(route: String): TouchAction = when (route.substringBefore('?
 }
 
 /** Separate Android views keep navigation out of the web page and the video surface. */
-class MobileNav(context: Context, select: (TouchAction) -> Unit) : LinearLayout(context) {
+class MobileNav @JvmOverloads constructor(context: Context, select: (TouchAction) -> Unit = {}) : LinearLayout(context) {
     private val tabs = listOf(
         TouchAction.Home to R.drawable.nav_home,
         TouchAction.Discover to R.drawable.nav_discover,

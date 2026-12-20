@@ -577,16 +577,6 @@
   gap: 14px 12px;
 }
 
-#app .sources__controls {
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-#app .sources__controls .chip {
-  max-width: 100%;
-  margin-right: 0;
-}
-
 #app .library-row {
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 8px 14px;
@@ -666,17 +656,55 @@
   #app .title__actions .action { margin: 0; min-height: 48px; border-radius: 14px }
   #app .title__actions .title__primary { flex: 0 0 100%; max-width: none; justify-content: center; background: #f3c45d; color: #231800 }
   #app .title__actions .title__icon { min-width: 48px }
-  #app .title__tags, #app .episode-list__controls, #app .sources__controls { overflow-x: auto; flex-wrap: nowrap; flex-shrink: 0 }
-  #app .title__tags > *, #app .episode-list__controls > *, #app .sources__controls > * { flex-shrink: 0 }
+  #app .title__tags, #app .episode-list__controls { overflow-x: auto; flex-wrap: nowrap; flex-shrink: 0 }
+  #app .title__tags > *, #app .episode-list__controls > * { flex-shrink: 0 }
   #app .sources__card, #app .episode-list__card { display: none }
   #app .sources__main, #app .episode-list__main, #app .files__main { left: var(--safe-x); right: var(--safe-x); top: 60px }
   #app .sources__title, #app .files__title { font-size: 21px; overflow-wrap: anywhere }
   #app .sources__shade { background: #0b0d12ec }
-  #app .source { padding: 12px; border-radius: 12px; min-height: 118px; min-width: 0 }
-  #app .source__name { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; font-size: 14px; line-height: 19px; height: 38px; overflow-wrap: anywhere }
-  #app .source__foot, #app .source__tags { font-size: 12px; max-width: 100% }
-  #app .source__stats { margin-left: 6px }
-  #app .source__loading { max-width: 100% }
+
+  /* One scroller keeps the list reachable even with wrapped filters in landscape. */
+  #app .sources__main {
+    display: block; overflow: hidden auto; overscroll-behavior: contain;
+    max-width: 930px; margin-inline: auto; overflow-wrap: anywhere;
+  }
+  #app .sources__list { margin: 0; padding: 4px 0 24px; overflow: visible }
+  #app .sources__history-row, #app .sources .history--empty { margin-top: 8px }
+  #app .sources .history { min-height: 44px; max-width: 100%; padding: 8px 12px; white-space: normal }
+  #app .sources .history--empty { min-height: 0; padding: 0 }
+  #app .sources__controls { flex-wrap: wrap; gap: 6px; margin-top: 6px; padding: 6px 0 10px }
+  #app .sources__controls:empty { display: none }
+  #app .sources__controls .chip, #app .sources__list .action {
+    height: auto; min-height: 44px; max-width: 100%; margin: 0; padding: 8px 14px;
+  }
+  #app .sources__controls .sources__reset { width: 44px; padding: 0 }
+  #app .sources .action-button__text { max-width: 100% }
+  #app .sources .action-button__label { white-space: normal; overflow-wrap: anywhere }
+  #app .sources__addon { min-height: 52px; padding: 12px; flex-wrap: wrap; gap: 4px }
+  #app .sources__addon-name { white-space: normal }
+  #app .sources__addon-meta { max-width: 100%; min-width: 0 }
+  #app .sources__query-note { font-size: 13px; margin: 8px 0 }
+  #app .sources__footer .action { width: 100%; justify-content: center }
+
+  /* The TV client measures one row and sets --source-row-height for all rows. */
+  #app .source {
+    height: auto; min-width: 0; padding: 14px; margin-bottom: 10px; gap: 9px;
+    border-radius: 16px; line-height: 1.35; white-space: normal; overflow-wrap: anywhere;
+  }
+  #app .source__name { white-space: normal; font-size: 15px; font-weight: 600 }
+  #app .source__tags, #app .source__foot, #app .source__stats {
+    flex-wrap: wrap; gap: 6px; margin: 0; max-width: 100%; white-space: normal; font-size: 13px;
+  }
+  #app .source__tags > *, #app .source__stats > * { max-width: 100%; margin: 0; font-size: inherit }
+  #app .source__badge, #app .source__size { padding: 3px 7px; border-radius: 7px; font-size: 12px }
+  #app .source__foot { gap: 8px 16px; justify-content: space-between }
+  #app .source__meta { flex: 1 1 240px; flex-wrap: wrap; gap: 4px }
+  #app .source__tag { max-width: 100% }
+  #app .source__stats { gap: 6px 12px }
+  #app .source__loading { max-width: 100%; border-radius: inherit }
+  #app .sources :is(.source,.sources__addon,.history,.chip,.action):focus { transform: none }
+  #app .source--current { box-shadow: inset 0 0 0 2px var(--color-accent) }
+  #app .source:active { box-shadow: inset 0 0 0 2px var(--color-accent) }
   #app .osd__heading { padding: 0; min-width: 0 }
   #app .osd__top { top: 60px; left: 16px; right: 16px; display: block }
   #app .osd__title { font-size: 18px }

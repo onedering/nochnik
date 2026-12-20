@@ -81,7 +81,7 @@ fun decoderMimes(): Set<String> = MediaCodecList(MediaCodecList.REGULAR_CODECS)
 /** Многоканальные форматы, которые выход звука принимает без декодирования */
 fun passthroughMimes(context: Context): Set<String> {
     val attributes = AudioAttributes.DEFAULT
-    val capabilities = AudioCapabilities.getCapabilities(context, attributes, null)
+    val capabilities = AudioCapabilities.getCapabilities(context, attributes, null, emptyList())
 
     return PASSTHROUGH.filter { mime ->
         val format = Format.Builder()

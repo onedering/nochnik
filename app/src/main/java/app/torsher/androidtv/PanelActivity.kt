@@ -81,6 +81,16 @@ class PanelActivity : ComponentActivity() {
                 }
             }
             webViewClient = object : WebViewClient() {
+                override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+                    if (browser === view) {
+                        browser = null
+                        (view.parent as? android.view.ViewGroup)?.removeView(view)
+                        view.destroy()
+                        finish()
+                    }
+                    return true
+                }
+
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) =
                     !allowsPanelUrl(base, request.url.toString())
             }

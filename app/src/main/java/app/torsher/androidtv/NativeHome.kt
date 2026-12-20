@@ -26,6 +26,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -41,8 +45,8 @@ private val sections = linkedMapOf(
     "all" to "Главное", "movies" to "Фильмы", "series" to "Сериалы",
     "library" to "Библиотека", "catalog" to "Каталог"
 )
-private val mutedHome = Color(0xFFA3ABBB)
-private val surfaceHome = Color(0xFF151820)
+private val mutedHome = Palette.muted
+private val surfaceHome = Palette.surface
 private val shelfNames = mapOf(
     "continue" to "Продолжить просмотр", "trending" to "Топ-10 сегодня",
     "trendingMovies" to "Топ-10 фильмов сегодня", "trendingSeries" to "Топ-10 сериалов сегодня",
@@ -109,12 +113,12 @@ private fun HomeTile(api: NativeCatalog, card: JSONObject, wide: Boolean, open: 
         Box(Modifier.fillMaxWidth().aspectRatio(if (wide) 16f/9 else 2f/3)
             .clip(RoundedCornerShape(12.dp)).background(surfaceHome)) {
             if (path.isNotBlank()) Art(api,path,Modifier.fillMaxSize())
-            else Label(card.homeName(),14,mutedHome,true,Modifier.padding(12.dp),4)
+            else Label(card.homeName(),14,color = mutedHome,bold = true,modifier = Modifier.padding(12.dp),lines = 4)
             val rating = card.optJSONArray("posterRatings")?.optJSONObject(0)
             if (!wide && rating != null && rating.optDouble("value",0.0)>0) {
-                Label(rating.fieldHome("source").uppercase()+" "+rating.fieldHome("value"),11,Gold,true,
-                    Modifier.align(Alignment.BottomStart).padding(7.dp).background(Color(0xD9000000),RoundedCornerShape(8.dp))
-                        .padding(horizontal=7.dp,vertical=3.dp),1)
+                Label(rating.fieldHome("source").uppercase()+" "+rating.fieldHome("value"),11,color = Gold,bold = true,
+                    modifier = Modifier.align(Alignment.BottomStart).padding(7.dp).background(Color(0xD9000000),RoundedCornerShape(8.dp))
+                        .padding(horizontal=7.dp,vertical=3.dp),lines = 1)
             }
             val duration = card.optDouble("duration",0.0)
             if (wide && duration>0 && !card.optBoolean("next")) {
@@ -124,18 +128,18 @@ private fun HomeTile(api: NativeCatalog, card: JSONObject, wide: Boolean, open: 
                 }
             }
         }
-        Label(card.homeName(),14,Color.White,true,Modifier.padding(top=7.dp),if (wide) 1 else 2)
+        Label(card.homeName(),14,color = Color.White,bold = true,modifier = Modifier.padding(top=7.dp),lines = if (wide) 1 else 2)
         val info = card.captionHome()
-        if (info.isNotEmpty()) Label(info,12,mutedHome,false,Modifier.padding(top=2.dp),1)
+        if (info.isNotEmpty()) Label(info,12,color = mutedHome,bold = false,modifier = Modifier.padding(top=2.dp),lines = 1)
     }
 }
 
 @Composable
-private fun HeroHome(api: NativeCatalog, card: JSONObject, open: (String) -> Unit) {
+private fun HeroHome(api: NativeCatalog, viewer: NativeCatalog.Viewer, card: JSONObject, open: (String) -> Unit) {
     val id = card.homeId()
-    var details by remember(api,id) { mutableStateOf(card) }
-    LaunchedEffect(api,id) {
-        try { details = api.title(id) }
+    var details by remember(api,viewer,id) { mutableStateOf(card) }
+    LaunchedEffect(api,viewer,id) {
+        try { details = api.title(id, viewer) }
         catch (e: CancellationException) { throw e }
         catch (_: Exception) { /* The original poster still opens its title. */ }
     }
@@ -147,11 +151,11 @@ private fun HeroHome(api: NativeCatalog, card: JSONObject, open: (String) -> Uni
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
                 0f to Color.Transparent, .38f to Color(0x22000000), .84f to Color(0xED000000), 1f to Color.Black)))
             Column(Modifier.align(Alignment.BottomStart).widthIn(max=550.dp).padding(horizontal=18.dp,vertical=14.dp)) {
-                Label(card.homeName(),26,Color.White,true,lines=2)
+                Label(card.homeName(),26,color = Color.White,bold = true,lines=2)
                 val description=details.fieldHome("overview")
-                if (description.isNotEmpty()) Label(description,14,Color(0xFFDFE1E6),false,Modifier.padding(top=6.dp),2)
-                Label("Подробнее",15,Color.Black,true,Modifier.padding(top=14.dp)
-                    .background(Gold,RoundedCornerShape(24.dp)).padding(horizontal=26.dp,vertical=11.dp),1)
+                if (description.isNotEmpty()) Label(description,14,color = Color(0xFFDFE1E6),bold = false,modifier = Modifier.padding(top=6.dp),lines = 2)
+                Label("Подробнее",15,color = Color.Black,bold = true,modifier = Modifier.padding(top=14.dp)
+                    .background(Gold,RoundedCornerShape(24.dp)).padding(horizontal=26.dp,vertical=11.dp),lines = 1)
             }
         }
     }
@@ -161,42 +165,43 @@ private fun HeroHome(api: NativeCatalog, card: JSONObject, open: (String) -> Uni
 private fun HomeAction(text:String, action:()->Unit) {
     Box(Modifier.clip(RoundedCornerShape(24.dp)).background(surfaceHome)
         .clickable(role=Role.Button,onClick=action).heightIn(min=48.dp).padding(horizontal=18.dp),
-        contentAlignment=Alignment.Center) { Label(text,14,Gold,true) }
+        contentAlignment=Alignment.Center) { Label(text,14,color = Gold,bold = true) }
 }
 
 @Composable
 private fun StatusHome(message:String, retry:(()->Unit)?=null, fallback:(()->Unit)?=null) {
     Column(Modifier.fillMaxWidth().padding(24.dp),horizontalAlignment=Alignment.CenterHorizontally,
         verticalArrangement=Arrangement.spacedBy(14.dp)) {
-        Label(message,16,mutedHome)
+        Label(message,16,color = mutedHome)
         if (retry!=null) HomeAction("Повторить",retry)
         if (fallback!=null) HomeAction("Открыть в витрине",fallback)
     }
 }
 
 @Composable
-private fun RowsHome(api:NativeCatalog,mode:String,open:(String)->Unit,fallback:()->Unit) {
-    var rows by remember(api,mode) { mutableStateOf<List<Shelf>?>(null) }
+private fun RowsHome(api:NativeCatalog,mode:String,open:(String)->Unit,refresh:Int,fallback:()->Unit) {
+    var page by remember(api,mode) { mutableStateOf<NativeCatalog.Home?>(null) }
     var failed by remember(api,mode) { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
-    LaunchedEffect(api,mode,attempt) {
+    LaunchedEffect(api,mode,attempt,refresh) {
         failed=false
-        try { rows=api.home(mode).shelves() }
+        try { page=api.home(mode) }
         catch(e:CancellationException){ throw e }
         catch(_:Exception){ failed=true }
     }
-    val loaded=rows
+    val current = page
+    val loaded = remember(current) { current?.payload?.shelves() }
     when {
         failed -> StatusHome("Не удалось загрузить раздел",{attempt++},fallback)
-        loaded==null -> StatusHome("Загружаем подборки…")
+        current==null || loaded==null -> StatusHome("Загружаем подборки…")
         loaded.isEmpty() -> StatusHome("В этом разделе пока нет тайтлов",fallback=fallback)
         else -> LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(bottom=32.dp),
             verticalArrangement=Arrangement.spacedBy(18.dp)) {
             val hero=loaded.firstOrNull { it.kind=="top10" || it.kind=="posters" }?.cards?.firstOrNull()
-            if(hero!=null && mode!="library") item { HeroHome(api,hero,open) }
+            if(hero!=null && mode!="library") item { HeroHome(api,current.viewer,hero,open) }
             items(loaded) { shelf ->
                 Column {
-                    Label(shelf.label,19,Color.White,true,Modifier.padding(horizontal=16.dp,vertical=10.dp))
+                    Label(shelf.label,19,color = Color.White,bold = true,modifier = Modifier.padding(horizontal=16.dp,vertical=10.dp))
                     LazyRow(horizontalArrangement=Arrangement.spacedBy(12.dp),contentPadding=PaddingValues(horizontal=16.dp)) {
                         items(shelf.cards) { card -> HomeTile(api,card,shelf.kind=="continue" || shelf.kind=="episodes",open) }
                     }
@@ -216,33 +221,40 @@ private fun GridHome(api:NativeCatalog,search:Boolean,open:(String)->Unit,fallba
     val query=text.trim()
     val focus=LocalFocusManager.current
     if(search){
+        val keyboard = LocalSoftwareKeyboardController.current
+        val input = LocalInputModeManager.current
         BasicTextField(
             value=text,onValueChange={text=it},singleLine=true,
-            modifier=Modifier.fillMaxWidth().padding(16.dp).clip(RoundedCornerShape(16.dp))
+            modifier=Modifier.fillMaxWidth().padding(16.dp).clip(RoundedCornerShape(CardRadius))
                 .background(surfaceHome).padding(horizontal=16.dp,vertical=14.dp),
             textStyle=TextStyle(color=Color.White,fontSize=17.sp),
             cursorBrush=SolidColor(Gold),keyboardOptions=KeyboardOptions(imeAction=ImeAction.Search),
-            keyboardActions=KeyboardActions(onSearch={focus.clearFocus()}),
+            keyboardActions=KeyboardActions(onSearch={
+                keyboard?.hide()
+                if (input.inputMode != InputMode.Keyboard || !focus.moveFocus(FocusDirection.Down)) {
+                    focus.clearFocus(force = true)
+                }
+            }),
             decorationBox={ field ->
                 Row(verticalAlignment=Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) {
-                        if(text.isEmpty()) Label("Фильмы и сериалы",16,mutedHome,lines=1)
+                        if(text.isEmpty()) Label("Фильмы и сериалы",16,color = mutedHome,lines=1)
                         field()
                     }
-                    if(text.isNotEmpty()) Label("Очистить",13,Gold,true,Modifier.clickable { text="" })
+                    if(text.isNotEmpty()) Label("Очистить",13,color = Gold,bold = true,modifier = Modifier.clickable { text="" })
                 }
             })
     } else {
         Row(Modifier.padding(12.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
             for((value,name) in listOf("movies" to "Фильмы","series" to "Сериалы")){
-                Label(name,15,if(type==value) Color.Black else Color.White,true,Modifier
+                Label(name,15,color = if(type==value) Color.Black else Color.White,bold = true,modifier = Modifier
                     .clip(RoundedCornerShape(24.dp)).background(if(type==value) Gold else surfaceHome)
                     .clickable { type=value }.padding(horizontal=18.dp,vertical=12.dp))
             }
         }
     }
     val emptySearch=search&&query.isBlank()
-    if(emptySearch) Label("В тренде",19,Color.White,true,Modifier.padding(start=16.dp,bottom=12.dp))
+    if(emptySearch) Label("В тренде",19,color = Color.White,bold = true,modifier = Modifier.padding(start=16.dp,bottom=12.dp))
     key(api,query,type) {
         var cards by remember { mutableStateOf(emptyList<JSONObject>()) }
         var page by remember { mutableIntStateOf(1) }
@@ -286,7 +298,7 @@ private fun GridHome(api:NativeCatalog,search:Boolean,open:(String)->Unit,fallba
                     Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center) {
                         when {
                             failed -> HomeAction("Повторить") { retry++ }
-                            loading -> Label("Загружаем…",15,mutedHome)
+                            loading -> Label("Загружаем…",15,color = mutedHome)
                             else -> HomeAction("Показать ещё") { page++ }
                         }
                     }
@@ -297,7 +309,7 @@ private fun GridHome(api:NativeCatalog,search:Boolean,open:(String)->Unit,fallba
 }
 
 @Composable
-fun NativeHome(api:NativeCatalog,mode:String,change:(String)->Unit,open:(String)->Unit,fallback:()->Unit) {
+fun NativeHome(api:NativeCatalog,mode:String,change:(String)->Unit,open:(String)->Unit,refresh:Int=0,fallback:()->Unit) {
     val index=sections.keys.indexOf(mode)
     val latestChange by rememberUpdatedState(change)
     val gesture=if(index<0) Modifier else Modifier.pointerInput(mode){
@@ -329,8 +341,8 @@ fun NativeHome(api:NativeCatalog,mode:String,change:(String)->Unit,open:(String)
                     val active=id==mode
                     Column(Modifier.semantics { selected=active }.clickable(role=Role.Tab) { change(id) }
                         .padding(horizontal=9.dp,vertical=6.dp),horizontalAlignment=Alignment.CenterHorizontally) {
-                        Label(sections.getValue(id),15,if(active) Color.White else mutedHome,true,
-                            Modifier.padding(vertical=8.dp),1)
+                        Label(sections.getValue(id),15,color = if(active) Color.White else mutedHome,bold = true,
+                            modifier = Modifier.padding(vertical=8.dp),lines = 1)
                         Box(Modifier.width(32.dp).height(3.dp).background(if(active) Gold else Color.Transparent,RoundedCornerShape(3.dp)))
                     }
                 }
@@ -340,7 +352,7 @@ fun NativeHome(api:NativeCatalog,mode:String,change:(String)->Unit,open:(String)
             Column(Modifier.fillMaxSize()) {
                 when(mode){
                     "catalog","search" -> GridHome(api,mode=="search",open,fallback)
-                    else -> RowsHome(api,mode,open,fallback)
+                    else -> RowsHome(api,mode,open,refresh,fallback)
                 }
             }
         }

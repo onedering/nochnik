@@ -1,58 +1,74 @@
 package app.torsher.androidtv
 
+import androidx.core.graphics.drawable.toDrawable
+import android.view.ViewGroup.LayoutParams
+import android.view.Window
+import androidx.activity.ComponentActivity
+import androidx.activity.ComponentDialog
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.error
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.Font
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -60,6 +76,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
+import kotlinx.coroutines.launch
 
 /** Экран оболочки до витрины */
 sealed interface ShellScreen {
@@ -67,25 +86,6 @@ sealed interface ShellScreen {
     data class Connecting(val base: String) : ShellScreen
     data class Outdated(val version: String) : ShellScreen
 }
-
-// Цвета из @torsher/tokens
-private object Palette {
-    val bg = Color(0xFF000000)
-    val surface = Color(0xFF161A22)
-    val text = Color(0xFFF2F4F8)
-    val muted = Color(0xFF9AA3B2)
-    val dim = Color(0xFF6B7383)
-    val accent = Color(0xFFE8B84A)
-    val accentInk = Color(0xFF231800)
-    val glass = Color(0x1AF2F4F8)
-    val focus = Color.White
-    val bad = Color(0xFFFF7A7A)
-}
-
-private val Onest = FontFamily(
-    Font(R.font.onest, FontWeight.Normal),
-    Font(R.font.onest, FontWeight.SemiBold),
-)
 
 // Макет витрины рисуется на 1920 px, экран ТВ — 960 dp: 1 px макета = 0,5 dp
 private fun u(px: Int) = (px / 2f).dp
@@ -101,21 +101,27 @@ fun ShellApp(
     onChangeAddress: () -> Unit,
     onContinueOutdated: () -> Unit,
 ) {
-    Box(
+    BoxWithConstraints(
         Modifier
             .fillMaxSize()
             .background(Palette.bg),
         contentAlignment = Alignment.Center,
     ) {
-        Column(Modifier.widthIn(max = 544.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp)) {
-            Brand()
-            BasicText(
-                stringResource(R.string.shell_tagline),
-                Modifier.padding(top = u(16), bottom = u(64)),
-                style = textStyle(36, Palette.muted),
-            )
+        val compact = maxHeight < 280.dp && screen is ShellScreen.Address
+        Column(
+            Modifier.widthIn(max = 544.dp).fillMaxWidth().verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = if (compact) 6.dp else 24.dp)
+        ) {
+            if (!compact) {
+                Brand()
+                BasicText(
+                    stringResource(R.string.shell_tagline),
+                    Modifier.padding(top = u(16), bottom = u(64)),
+                    style = textStyle(36, Palette.muted),
+                )
+            }
             when (screen) {
-                is ShellScreen.Address -> AddressForm(screen, onConnect)
+                is ShellScreen.Address -> AddressForm(screen, onConnect, compact = compact)
                 is ShellScreen.Connecting -> Connecting(screen.base, onChangeAddress)
                 is ShellScreen.Outdated -> Outdated(screen.version, onContinueOutdated)
             }
@@ -136,37 +142,124 @@ private fun Brand() {
     }
 }
 
+/** Проверка нового сервера не прерывает текущий сеанс до успешного ответа. */
+internal fun ComponentActivity.showAddServerDialog(
+    errorText: (CheckResult, String) -> String,
+    request: HealthRequest = httpHealthRequest,
+    onConnected: (String) -> Unit,
+) {
+    val dialog = ComponentDialog(this)
+    dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+    dialog.window?.setBackgroundDrawable(android.graphics.Color.TRANSPARENT.toDrawable())
+    val owner = object : DefaultLifecycleObserver {
+        override fun onDestroy(owner: LifecycleOwner) = dialog.dismiss()
+    }
+    lifecycle.addObserver(owner)
+    dialog.setOnDismissListener { lifecycle.removeObserver(owner) }
+    dialog.setContentView(ComposeView(dialog.context).apply {
+        setContent {
+            val scope = rememberCoroutineScope()
+            var checking by remember { mutableStateOf(false) }
+            var problem by remember { mutableStateOf<String?>(null) }
+            BoxWithConstraints(
+                Modifier.safeDrawingPadding().padding(horizontal = 16.dp, vertical = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                val compact = maxHeight < 280.dp
+                Column(
+                    Modifier.widthIn(max = 480.dp).fillMaxWidth()
+                        .background(Palette.panel, RoundedCornerShape(24.dp))
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 22.dp, vertical = if (compact) 6.dp else 22.dp)
+                ) {
+                    if (!compact) BasicText(
+                        stringResource(R.string.add_server),
+                        Modifier.padding(bottom = 20.dp).semantics { heading() },
+                        style = textStyle(46, Palette.text, FontWeight.SemiBold),
+                    )
+                    AddressForm(
+                        screen = ShellScreen.Address("", problem),
+                        checking = checking,
+                        compact = compact,
+                        cancel = dialog::dismiss,
+                        onConnect = { base ->
+                            if (!checking) {
+                                checking = true
+                                problem = null
+                                scope.launch {
+                                    val result = checkServer(base, request)
+                                    if (!dialog.isShowing || isDestroyed || isFinishing) return@launch
+                                    if (result == CheckResult.Ok) {
+                                        dialog.dismiss()
+                                        onConnected(base)
+                                    } else {
+                                        checking = false
+                                        problem = errorText(result, base)
+                                    }
+                                }
+                            }
+                        },
+                    )
+                }
+            }
+        }
+    })
+    dialog.show()
+    dialog.window?.setLayout(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+}
+
 @Composable
-private fun AddressForm(screen: ShellScreen.Address, onConnect: (String) -> Unit) {
-    var value by remember(screen.input) {
+private fun AddressForm(
+    screen: ShellScreen.Address,
+    onConnect: (String) -> Unit,
+    checking: Boolean = false,
+    cancel: (() -> Unit)? = null,
+    compact: Boolean = false,
+) {
+    var value by rememberSaveable(screen.input, stateSaver = TextFieldValue.Saver) {
         mutableStateOf(TextFieldValue(screen.input, TextRange(screen.input.length)))
     }
-    val field = remember { FocusRequester() }
-    val button = remember { FocusRequester() }
     val fieldInteraction = remember { MutableInteractionSource() }
     val fieldFocused by fieldInteraction.collectIsFocusedAsState()
-    val submit = { onConnect(value.text) }
-
+    val focus = LocalFocusManager.current
+    val label = stringResource(R.string.shell_address_label)
+    val invalid = stringResource(R.string.shell_errors_invalid)
+    var problem by remember(screen.error, checking) { mutableStateOf(screen.error) }
+    val submit = {
+        val base = normalizeAddress(value.text)
+        if (base == null) {
+            problem = invalid
+        } else if (!checking) {
+            focus.clearFocus()
+            onConnect(base)
+        }
+    }
+    val borderColor = when {
+        problem != null -> Palette.bad
+        fieldFocused -> Palette.accent
+        else -> Palette.glass
+    }
     BasicText(
-        stringResource(R.string.shell_address_label),
-        Modifier.padding(bottom = u(16)),
-        style = textStyle(24, Palette.muted),
+        label, Modifier.padding(bottom = if (compact) 4.dp else 8.dp),
+        style = textStyle(30, Palette.text, FontWeight.SemiBold),
     )
     BasicTextField(
         value = value,
-        onValueChange = { value = it },
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(u(96))
-            .focusRequester(field)
-            .background(Palette.surface, RoundedCornerShape(u(20)))
-            .border(
-                u(4),
-                if (fieldFocused) Palette.focus else Color.Transparent,
-                RoundedCornerShape(u(20)),
-            )
-            .padding(horizontal = u(32)),
-        textStyle = textStyle(36, Palette.text),
+        onValueChange = {
+            if (value.text != it.text) problem = null
+            value = it
+        },
+        enabled = !checking,
+        modifier = Modifier.fillMaxWidth()
+            .semantics {
+                contentDescription = label
+                problem?.let { error(it) }
+            }
+            .background(Palette.surface, RoundedCornerShape(14.dp))
+            .border(if (fieldFocused) 2.dp else 1.dp, borderColor, RoundedCornerShape(14.dp))
+            .heightIn(min = 54.dp)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        textStyle = textStyle(34, Palette.text),
         singleLine = true,
         cursorBrush = SolidColor(Palette.accent),
         interactionSource = fieldInteraction,
@@ -178,39 +271,51 @@ private fun AddressForm(screen: ShellScreen.Address, onConnect: (String) -> Unit
         ),
         keyboardActions = KeyboardActions(onGo = { submit() }),
         decorationBox = { inner ->
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
                 if (value.text.isEmpty()) {
-                    BasicText("192.168.1.10:8080", style = textStyle(36, Palette.dim))
+                    BasicText("192.168.1.10:8080", style = textStyle(34, Palette.muted))
                 }
                 inner()
             }
         },
     )
-    BasicText(
-        stringResource(R.string.shell_address_hint),
-        Modifier.padding(top = u(16)),
-        style = textStyle(24, Palette.dim),
-    )
-    screen.error?.let {
-        BasicText(it, Modifier.padding(top = u(24)), style = textStyle(28, Palette.bad))
+    if (!compact || problem != null) {
+        BasicText(
+            problem ?: stringResource(R.string.shell_address_hint),
+            Modifier.padding(top = if (compact) 4.dp else 8.dp)
+                .semantics { liveRegion = LiveRegionMode.Polite },
+            style = textStyle(28, if (problem == null) Palette.muted else Palette.bad),
+        )
     }
-    ShellButton(
-        stringResource(R.string.shell_connect),
-        primary = true,
-        modifier = Modifier.focusRequester(button),
-        onClick = submit,
-    )
-
-    for (server in screen.servers) {
-        if (displayAddress(server) != screen.input) {
-            ShellButton(displayAddress(server), primary = false, onClick = { onConnect(server) })
+    val connectLabel = stringResource(if (checking) R.string.check_address else R.string.shell_connect)
+    val enabled = !checking && value.text.isNotBlank()
+    Spacer(Modifier.heightIn(min = if (compact) 6.dp else 20.dp))
+    if (compact && cancel != null) {
+        Row {
+            ShellButton(connectLabel, primary = true, Modifier.weight(1f), enabled, submit)
+            Spacer(Modifier.width(8.dp))
+            ShellButton(stringResource(android.R.string.cancel), primary = false,
+                modifier = Modifier.weight(1f), topGap = false, onClick = cancel)
+        }
+    } else {
+        ShellButton(connectLabel, primary = true, enabled = enabled, onClick = submit)
+        if (cancel != null) {
+            ShellButton(stringResource(android.R.string.cancel), primary = false, onClick = cancel)
         }
     }
-
-    // Адрес уже есть — проще повторить: фокус на кнопке. В поле фокус сразу
-    // открыл бы системную клавиатуру, и она закрыла бы кнопку
-    LaunchedEffect(screen) {
-        if (screen.input.isNotEmpty()) button.requestFocus()
+    val others = screen.servers.filter { displayAddress(it) != screen.input }
+    if (others.isNotEmpty()) {
+        BasicText(
+            stringResource(R.string.touch_servers),
+            Modifier.padding(top = 24.dp).semantics { heading() },
+            style = textStyle(30, Palette.muted, FontWeight.SemiBold),
+        )
+        for (server in others) {
+            ShellButton(displayAddress(server), primary = false, onClick = {
+                focus.clearFocus()
+                onConnect(server)
+            })
+        }
     }
 }
 
@@ -259,38 +364,40 @@ private fun ShellButton(
     label: String,
     primary: Boolean,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     onClick: () -> Unit,
+    topGap: Boolean = !primary,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    val scale by animateFloatAsState(
-        if (focused) 1.06f else 1f,
-        tween(160),
-        label = "focus",
-    )
-    // Фон не primary-кнопки в фокусе белый, как фокус-язык витрины
     val background = when {
-        primary -> Palette.accent
+        !enabled -> Palette.accent.copy(alpha = 0.18f)
         focused -> Palette.focus
+        primary -> Palette.accent
         else -> Palette.glass
     }
     val color = when {
-        primary -> Palette.accentInk
+        !enabled -> Palette.accent
         focused -> Palette.bg
+        primary -> Palette.accentInk
         else -> Palette.text
     }
 
     Box(
         modifier
-            .padding(top = u(48))
-            .scale(scale)
-            .height(48.dp)
-            .background(background, RoundedCornerShape(u(16)))
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .padding(horizontal = u(30)),
+            .fillMaxWidth()
+            .padding(top = if (topGap) 12.dp else 0.dp)
+            .heightIn(min = 50.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(background)
+            .clickable(
+                interactionSource = interaction, indication = LocalIndication.current, enabled = enabled,
+                role = Role.Button, onClick = onClick,
+            )
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
-        BasicText(label, style = textStyle(28, color, FontWeight.SemiBold))
+        BasicText(label, style = textStyle(32, color, FontWeight.SemiBold))
     }
 }
 

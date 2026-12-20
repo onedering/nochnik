@@ -28,7 +28,7 @@ android {
         // 37 требует запрашивать доступ к локальной сети (ACCESS_LOCAL_NETWORK)
         targetSdk = 36
         versionName = productVersion
-        versionCode = versionCodeOf(productVersion) * 100 + 5
+        versionCode = versionCodeOf(productVersion) * 100 + 6
     }
 
     signingConfigs {
@@ -68,6 +68,7 @@ android {
 
     testOptions {
         unitTests.isReturnDefaultValues = true
+        unitTests.isIncludeAndroidResources = true
     }
 
     lint {
@@ -101,6 +102,9 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
 
     testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.compose.ui.test.junit4)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
     // org.json в android.jar — заглушки; в JVM-тестах нужна настоящая реализация
     testImplementation(libs.json)
 }

@@ -1,0 +1,235 @@
+package app.torsher.androidtv
+
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.test.platform.app.InstrumentationRegistry
+import java.util.concurrent.atomic.AtomicInteger
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "w1000dp-h700dp")
+class NativeUiTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Volatile private var profile = "one"
+    private val mode = mutableStateOf("all")
+    private val refresh = mutableStateOf(0)
+
+    private val profiles = AtomicInteger()
+    private val loads = AtomicInteger()
+    private val api = NativeCatalog(
+            base = "https://example.invalid",
+            cookieFor = { null },
+            jsonLoader = { uri ->
+                val active = profile
+                when (uri.path) {
+                    "/api/profiles" -> {
+                        profiles.incrementAndGet()
+                        JSONObject(
+                        """{"selected":true,"currentId":"$active","items":[{"id":"$active","language":"ru-RU"}]}"""
+                        )
+                    }
+                    "/api/home" -> {
+                        loads.incrementAndGet()
+                        val section = uri.query.substringAfter("mode=").substringBefore('&')
+                        JSONObject(
+                            """{"profileId":"$active","rows":[{"kind":"continue","name":"$active-$section",
+                               "items":[{"id":"$active","title":"Title $active"}]}]}"""
+                        )
+                    }
+                    "/api/catalog/discover" -> items("Discover")
+                    "/api/catalog/trending" -> items("Trending")
+                    "/api/catalog/titles/1" -> JSONObject("""{"title":"Solaris","hasSources":true}""")
+                    "/api/catalog/titles/1/extras" -> JSONObject()
+                    "/api/catalog/search" -> {
+                        val query = uri.query.substringAfter("query=").substringBefore('&')
+                        items("Result $query")
+                    }
+                    else -> throw AssertionError("Unexpected request $uri")
+                }
+            }
+        )
+    private fun showHome() {
+        compose.setContent {
+            NativeHome(
+                api = api, mode = mode.value, change = { mode.value = it },
+                open = {}, refresh = refresh.value, fallback = {}
+            )
+        }
+    }
+
+    private fun items(title: String) = JSONObject("""{"items":[{"id":"1","title":"$title"}]}""")
+
+    // The catalog runs on Dispatchers.IO, outside the Compose test clock.
+    private fun awaitText(text: String) {
+        compose.waitUntil(timeoutMillis = 5_000) {
+            compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText(text).assertIsDisplayed()
+    }
+
+    private fun tab(label: String) = compose.onNode(
+        hasText(label) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
+    )
+
+    @Config(qualifiers = "w412dp-h915dp-port")
+    @Test fun titleOpensFullPageDirectlyAndBackKeepsCurrentTab() {
+        var target = ""
+        lateinit var pages: NativeScreens
+        compose.runOnIdle {
+            pages = NativeScreens(compose.activity, api, { target = it }, {})
+            compose.activity.setContentView(pages.view)
+            pages.activate("series")
+            pages.view.visibility = android.view.View.VISIBLE
+        }
+        awaitText("Title one")
+        compose.onNodeWithText("Title one").performClick()
+        assertEquals("/title/one", target)
+        assertEquals("series", pages.mode)
+        compose.onNodeWithText("Ещё").assertDoesNotExist()
+        assertEquals(1, profiles.get())
+    }
+
+    @Test fun reconnectingTitleHasOneFullWidthPlayAction() {
+        var target = ""
+        compose.setContent {
+            NativeTitle(api, "1", {}, {}, { target = it }) { target = "web" }
+        }
+        awaitText("Solaris")
+        compose.onNodeWithText("Ещё").assertDoesNotExist()
+        compose.onNodeWithText("Смотреть").performScrollTo().performClick()
+        assertEquals("/title/1/sources", target)
+        assertEquals(1, profiles.get())
+    }
+
+    @Test fun upperTabsSelectTheirOwnContent() {
+        showHome()
+        tab("Главное").assertIsSelected()
+        awaitText("one-all")
+        for ((label, content) in listOf(
+            "Фильмы" to "one-movies", "Сериалы" to "one-series",
+            "Библиотека" to "one-library", "Каталог" to "Discover", "Главное" to "one-all"
+        )) {
+            tab(label).performClick()
+            tab(label).assertIsSelected()
+            awaitText(content)
+        }
+    }
+
+    @Config(qualifiers = "w412dp-h915dp-port")
+    @Test fun searchWaitsForTapAndClearsFocusOnSubmit() {
+        // Android restores focus to the first field in hardware keyboard mode.
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(true)
+        showHome()
+        awaitText("one-all")
+        compose.runOnIdle { mode.value = "search" }
+        val field = compose.onNode(hasSetTextAction())
+        field.assertIsNotFocused()
+        awaitText("Trending")
+        field.assertIsNotFocused()
+        field.performTouchInput { click() }
+        field.assertIsFocused()
+        field.performTextInput("Solaris")
+        awaitText("Result Solaris")
+        field.performImeAction()
+        field.assertIsNotFocused()
+        awaitText("Result Solaris")
+    }
+
+    @Config(qualifiers = "w800dp-h1280dp-port")
+    @Test fun hiddenScreenWaitsForLoginAndRefreshesOnlyAfterPlayback() {
+        lateinit var pages: NativeScreens
+        compose.runOnIdle {
+            pages = NativeScreens(compose.activity, api, {}, {})
+            compose.activity.setContentView(pages.view)
+        }
+        compose.waitForIdle()
+        assertEquals(0, profiles.get())
+        compose.runOnIdle {
+            pages.activate("all")
+            pages.view.visibility = android.view.View.VISIBLE
+        }
+        awaitText("one-all")
+        compose.runOnIdle { pages.activate("all") }
+        compose.waitForIdle()
+        assertEquals(1, loads.get())
+        compose.runOnIdle {
+            pages.onPlaybackEnded()
+            pages.activate(null)
+        }
+        compose.waitForIdle()
+        compose.waitUntil(5_000) { loads.get() >= 2 }
+        assertEquals(2, loads.get())
+        compose.runOnIdle { pages.clear() }
+        compose.onNodeWithText("one-all").assertDoesNotExist()
+        assertEquals(2, profiles.get())
+        compose.runOnIdle {
+            profile = "two"
+            pages.activate("all")
+        }
+        awaitText("two-all")
+        assertEquals(3, loads.get())
+    }
+
+    @Test fun refreshReplacesCachedRowsWhenProfileChanges() {
+        showHome()
+        awaitText("one-all")
+        compose.runOnIdle {
+            profile = "two"
+            refresh.value++
+        }
+        awaitText("two-all")
+        compose.onNodeWithText("one-all").assertDoesNotExist()
+        compose.onNodeWithText("Title one").assertDoesNotExist()
+        compose.onNodeWithText("Title two").assertIsDisplayed()
+    }
+
+    @Test fun backTraversesVisitsWithoutAddingDuplicates() {
+        compose.runOnIdle {
+            var profileReturns = 0
+            val pages = NativeScreens(compose.activity, api, {}, {}) { profileReturns++ }
+            pages.activate("all")
+            for (mode in listOf("series", "search", "search", "all")) pages.select(mode)
+            pages.activate("watchlist", fromProfile = true)
+            assertTrue(pages.back())
+            assertEquals(1, profileReturns)
+            assertTrue(pages.back())
+            assertEquals("search", pages.mode)
+            assertTrue(pages.back())
+            assertEquals("series", pages.mode)
+            assertTrue(pages.back())
+            assertEquals("all", pages.mode)
+            assertFalse(pages.back())
+            pages.select("movies")
+            pages.clear()
+            pages.activate("search")
+            assertFalse(pages.back())
+        }
+    }
+}

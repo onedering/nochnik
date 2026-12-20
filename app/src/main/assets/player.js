@@ -8,9 +8,64 @@
   const pause = '<path d="M8 5h6v24H8zm12 0h6v24h-6z"/>';
   const play = '<path d="M7 3v28l23-14z"/>';
   const icon = path => '<svg aria-hidden="true" viewBox="-1 -1 36 36" fill="currentColor">'+path+'</svg>';
+  function mediaKey(keyCode) {
+    for (const type of ['keydown','keyup']) {
+      const e = new KeyboardEvent(type,{bubbles:true,cancelable:true});
+      Object.defineProperty(e,'keyCode',{value:keyCode});
+      window.dispatchEvent(e);
+    }
+  }
+  const players = new WeakSet();
+  function bindGestures(player) {
+    if (players.has(player)) return;
+    players.add(player);
+    let tap = null, pointer = 0;
+    const clear = () => { if (tap) clearTimeout(tap.timer); tap = null; };
+    const blocked = () => root.querySelector('.panel, .side-panel, .options, .player__sources, .player__room-status, [role="dialog"]');
+    const onControl = target => target.closest('button,a,input,select,textarea,[role="button"],[role="slider"],[data-focusable]');
+    // The WebView synthesizes a mouse move before a touch click. Let only the
+    // completed tap reveal controls. Preserve pointer navigation with a mouse.
+    player.addEventListener('mousemove', event => {
+      if (event.sourceCapabilities?.firesTouchEvents && !onControl(event.target) && !blocked())
+        event.stopImmediatePropagation();
+    }, true);
+    player.addEventListener('pointercancel', clear);
+    player.addEventListener('click', event => {
+      const osd = player.querySelector('.osd');
+      if (!osd?.querySelector('button.timeline') || blocked() || onControl(event.target)) {
+        clear();
+        return;
+      }
+      event.stopImmediatePropagation();
+      event.preventDefault();
+      const bounds = player.getBoundingClientRect();
+      const fraction = (event.clientX - bounds.left) / Math.max(1,bounds.width);
+      const side = fraction < 0.4 ? -1 : fraction > 0.6 ? 1 : 0;
+      const visible = osd.classList.contains('osd--visible');
+      const active = () => osd.isConnected && !document.hidden && !blocked() &&
+        osd.querySelector('button.timeline') && root.querySelector('.player .osd') === osd;
+      const toggleControls = () => {
+        clear();
+        if (!active() || visible !== osd.classList.contains('osd--visible')) return;
+        // Torsher binds Back to hide only while the live OSD is visible.
+        if (visible) mediaKey(461);
+        else player.dispatchEvent(new MouseEvent('mousemove',{bubbles:true,screenX:++pointer}));
+      };
+      if (side && tap?.side === side && tap.osd === osd &&
+          Math.hypot(event.clientX-tap.x,event.clientY-tap.y) < 96) {
+        clear();
+        if (active()) mediaKey(side < 0 ? 227 : 228);
+        return;
+      }
+      clear();
+      if (!side) return toggleControls();
+      tap = {side, osd, x:event.clientX, y:event.clientY, timer:setTimeout(toggleControls,280)};
+    },true);
+  }
   function bind() {
     const osd = root.querySelector('.player .osd');
     if (!osd) return;
+    bindGestures(osd.closest('.player'));
     if (window.torsherBridge && !osd.querySelector('.tt-player-menu')) {
       const menu = document.createElement('button');
       menu.className='tt-player-menu';
@@ -25,7 +80,7 @@
     }
     const existing = osd.querySelector('.tt-transport');
     if (!osd.querySelector('button.timeline')) {
-      if (existing) existing.remove();
+      if (existing) { existing.dispose?.(); existing.remove(); }
       return;
     }
     if (existing) return;
@@ -58,11 +113,7 @@
       button.onclick = event => {
         event.stopPropagation();
         if (!osd.classList.contains('osd--visible')) return;
-        for (const type of ['keydown','keyup']) {
-          const e = new KeyboardEvent(type,{bubbles:true,cancelable:true});
-          Object.defineProperty(e,'keyCode',{value:keyCode});
-          window.dispatchEvent(e);
-        }
+        mediaKey(keyCode);
       };
       group.append(button);
     }

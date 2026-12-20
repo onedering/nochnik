@@ -21,8 +21,8 @@ import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import org.json.JSONObject
 
-private val titleMuted = Color(0xFFADB5C5)
-private val titlePanel = Color(0xFF151820)
+private val titleMuted = Palette.muted
+private val titlePanel = Palette.surface
 private val russian = Locale.forLanguageTag("ru-RU")
 
 private fun JSONObject.detail(key: String) = if (isNull(key)) "" else optString(key).trim()
@@ -94,8 +94,8 @@ private fun JSONObject.facts(extra: JSONObject?): List<Pair<String, String>> = b
 private fun TitleButton(text: String, modifier: Modifier = Modifier, color: Color = titlePanel, action: () -> Unit) {
     Box(modifier.clip(RoundedCornerShape(18.dp)).background(color)
         .clickable(role = Role.Button, onClick = action).heightIn(min = 48.dp)
-        .padding(horizontal = 16.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
-        Label(text, 15, if (color == Gold) Color.Black else Color.White, true)
+        .padding(horizontal = ScreenInset, vertical = 10.dp), contentAlignment = Alignment.Center) {
+        Label(text, 15, color = if (color == Gold) Color.Black else Color.White, bold = true)
     }
 }
 
@@ -103,28 +103,26 @@ private fun TitleButton(text: String, modifier: Modifier = Modifier, color: Colo
 private fun TitleIntro(title: JSONObject, play: () -> Unit, more: () -> Unit) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val name = title.detail("title").ifBlank { title.detail("originalTitle") }
-        Label(name, 27, Color.White, true, lines = Int.MAX_VALUE)
+        Label(name, 27, color = Color.White, bold = true, lines = Int.MAX_VALUE)
         val original = title.detail("originalTitle")
-        if (original.isNotBlank() && original != name) Label(original, 14, titleMuted, lines = 4)
+        if (original.isNotBlank() && original != name) Label(original, 14, color = titleMuted, lines = 4)
         val ratings = title.scoreLine()
-        if (ratings.isNotEmpty()) Label(ratings, 16, Gold, true, lines = Int.MAX_VALUE)
+        if (ratings.isNotEmpty()) Label(ratings, 16, color = Gold, bold = true, lines = Int.MAX_VALUE)
         val meta = title.titleMeta()
-        if (meta.isNotEmpty()) Label(meta, 15, Color.White, lines = Int.MAX_VALUE)
+        if (meta.isNotEmpty()) Label(meta, 15, color = Color.White, lines = Int.MAX_VALUE)
         val genres = title.words("genres").joinToString(", ")
-        if (genres.isNotEmpty()) Label(genres, 15, titleMuted, lines = Int.MAX_VALUE)
-        Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (title.optBoolean("hasSources", true)) {
-                TitleButton("Смотреть", Modifier.weight(1f), Gold, play)
-                TitleButton("Ещё", action = more)
-            } else {
-                TitleButton("Открыть в витрине", Modifier.weight(1f), Gold, more)
-            }
+        if (genres.isNotEmpty()) Label(genres, 15, color = titleMuted, lines = Int.MAX_VALUE)
+        if (title.optBoolean("hasSources", true)) {
+            TitleButton("Смотреть", Modifier.fillMaxWidth(), Gold, play)
+        } else {
+            TitleButton("Открыть в витрине", Modifier.fillMaxWidth(), Gold, more)
         }
     }
 }
 
 @Composable
-private fun TitleHeader(api: NativeCatalog, title: JSONObject, wide: Boolean, play: () -> Unit, more: () -> Unit) {
+private fun TitleHeader(api: NativeCatalog, title: JSONObject, wide: Boolean, play: () -> Unit,
+                        more: () -> Unit) {
     val poster = title.detail("poster")
     val backdrop = title.detail("backdrop")
     if (wide) {
@@ -133,7 +131,7 @@ private fun TitleHeader(api: NativeCatalog, title: JSONObject, wide: Boolean, pl
             val image = poster.ifBlank { backdrop }
             if (image.isNotBlank()) {
                 Art(api, image, Modifier.width(184.dp)
-                    .aspectRatio(2f / 3).clip(RoundedCornerShape(16.dp)).background(titlePanel))
+                    .aspectRatio(2f / 3).clip(RoundedCornerShape(CardRadius)).background(titlePanel))
             }
             TitleIntro(title, play, more)
         }
@@ -159,7 +157,7 @@ private fun TitleFacts(facts: List<Pair<String, String>>, columns: Int) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 line.forEach { (name, value) ->
                     Column(Modifier.weight(1f)) {
-                        Label(name, 13, titleMuted)
+                        Label(name, 13, color = titleMuted)
                         Label(value, 15, modifier = Modifier.padding(top = 3.dp), lines = Int.MAX_VALUE)
                     }
                 }
@@ -172,13 +170,14 @@ private fun TitleFacts(facts: List<Pair<String, String>>, columns: Int) {
 @Composable
 private fun TitleShelf(api: NativeCatalog, heading: String, cards: List<JSONObject>, open: (String) -> Unit) {
     Column {
-        Label(heading, 20, Color.White, true, Modifier.padding(start = 18.dp, bottom = 12.dp))
+        Label(heading, 20, color = Color.White, bold = true, modifier = Modifier.padding(start = 18.dp, bottom = 12.dp))
         LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(cards) { card -> Poster(api, card, open) }
         }
     }
 }
 
+/** Fallback for a showcase that is still reconnecting. */
 @Composable
 fun NativeTitle(
     api: NativeCatalog, id: String, back: () -> Unit, open: (String) -> Unit,
@@ -191,8 +190,9 @@ fun NativeTitle(
     LaunchedEffect(attempt) {
         failed = false
         try {
-            data = api.title(id)
-            extra = api.titleExtras(id)
+            val viewer = api.viewer()
+            data = api.title(id, viewer)
+            extra = api.title(id, viewer, extras = true)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -205,7 +205,7 @@ fun NativeTitle(
             verticalAlignment = Alignment.CenterVertically) {
             TitleButton("‹  Назад", action = back)
             Spacer(Modifier.weight(1f))
-            Label("Torsher Touch", 15, Gold, true, Modifier.padding(end = 8.dp))
+            Label("Torsher Touch", 15, color = Gold, bold = true, modifier = Modifier.padding(end = 8.dp))
         }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             val title = data
@@ -222,7 +222,7 @@ fun NativeTitle(
                     item {
                         Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                            Label(if (failed) "Не удалось загрузить карточку" else "Загружаем карточку…", 16, titleMuted)
+                            Label(if (failed) "Не удалось загрузить карточку" else "Загружаем карточку…", 16, color = titleMuted)
                             if (failed) {
                                 TitleButton("Повторить", color = Gold) { attempt++ }
                                 TitleButton("Открыть в витрине", action = more)
@@ -234,7 +234,7 @@ fun NativeTitle(
                 item { TitleHeader(api, title, wide, { watch("$path/sources") }, more) }
                 val overview = title.detail("overview")
                 if (overview.isNotEmpty()) item {
-                    Label(overview, 16, Color(0xFFE0E3EA), modifier = Modifier.padding(horizontal = 18.dp), lines = Int.MAX_VALUE)
+                    Label(overview, 16, color = Color(0xFFE0E3EA), modifier = Modifier.padding(horizontal = 18.dp), lines = Int.MAX_VALUE)
                 }
                 val seasons = title.parts("seasons").filter { it.optInt("number", -1) >= 0 }
                 if (seasons.isNotEmpty()) item {
@@ -252,8 +252,8 @@ fun NativeTitle(
                 val cast = extra?.parts("cast").orEmpty().map { it.detail("name") }.filter { it.isNotBlank() }.take(8)
                 if (cast.isNotEmpty()) item {
                     Column(Modifier.padding(horizontal = 18.dp)) {
-                        Label("В ролях", 20, Color.White, true)
-                        Label(cast.joinToString(", "), 15, titleMuted, modifier = Modifier.padding(top = 8.dp), lines = Int.MAX_VALUE)
+                        Label("В ролях", 20, color = Color.White, bold = true)
+                        Label(cast.joinToString(", "), 15, color = titleMuted, modifier = Modifier.padding(top = 8.dp), lines = Int.MAX_VALUE)
                     }
                 }
                 val similar = extra?.parts("similar").orEmpty().filter {

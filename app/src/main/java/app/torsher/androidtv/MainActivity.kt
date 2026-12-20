@@ -30,16 +30,20 @@ class MainActivity : ComponentActivity() {
     private var showingNative = false
     private var autoNative = true
     private var returnToNative = false
+    private var webHomeRequested = false
+    private var webTitleRoot: String? = null
     private var underProfile = false
 
-    private fun displayNative(next: String? = null) {
+    private fun displayNative(next: String? = null, fromProfile: Boolean = false) {
         val pages = native ?: return
         val opened = showcase ?: return
         if (playing) return
         autoNative = false
         showingNative = true
         returnToNative = false
-        if (next != null) pages.select(next)
+        webHomeRequested = false
+        webTitleRoot = null
+        pages.activate(next, fromProfile)
         pages.view.visibility = View.VISIBLE
         opened.view.visibility = View.GONE
         nav.update(pages.route)
@@ -56,6 +60,8 @@ class MainActivity : ComponentActivity() {
         hideNative()
         autoNative = false
         returnToNative = true
+        webHomeRequested = path == "/"
+        webTitleRoot = path.takeIf { it.startsWith("/title/") && !it.substringAfter("/title/").contains('/') && '?' !in it }
         if (path == "/discover") {
             picking = true
             opened.view.evaluateJavascript("window.touchPick(true)", null)
@@ -89,7 +95,12 @@ class MainActivity : ComponentActivity() {
             else android.util.Rational(16,9)
         enteringPip = true
         val accepted = runCatching {
-            enterPictureInPictureMode(android.app.PictureInPictureParams.Builder().setAspectRatio(ratio).build())
+            val bounds = android.graphics.Rect()
+            val params = android.app.PictureInPictureParams.Builder().setAspectRatio(ratio)
+            if (player.surface.getGlobalVisibleRect(bounds)) params.setSourceRectHint(bounds)
+            // Opt in only on the explicit PiP button. Leaving the app normally still pauses.
+            if (android.os.Build.VERSION.SDK_INT >= 31) params.setAutoEnterEnabled(true)
+            enterPictureInPictureMode(params.build())
         }.getOrDefault(false)
         if (!accepted) {
             enteringPip = false
@@ -124,42 +135,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun addServer() {
-        val input = android.widget.EditText(this).apply {
-            hint = "https://…"
-            setSingleLine()
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
-        }
-        val dialog = android.app.AlertDialog.Builder(this)
-            .setTitle(R.string.add_server)
-            .setView(input)
-            .setNegativeButton(android.R.string.cancel, null)
-            .setPositiveButton(R.string.shell_connect, null)
-            .show()
-        val ok = dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE)
-        ok.setOnClickListener {
-            val base = normalizeAddress(input.text.toString())
-            if (base == null) {
-                input.error = getString(R.string.shell_errors_invalid)
-                return@setOnClickListener
-            }
-            ok.isEnabled = false
-            input.isEnabled = false
-            ok.setText(R.string.check_address)
-            lifecycleScope.launch {
-                val result = checkServer(base)
-                if (!dialog.isShowing || isDestroyed || isFinishing) return@launch
-                if (result == CheckResult.Ok) {
-                    dialog.dismiss()
-                    closeShowcase()
-                    store.save(base)
-                    openShowcase(base)
-                } else {
-                    ok.isEnabled = true
-                    input.isEnabled = true
-                    ok.setText(R.string.shell_connect)
-                    input.error = errorText(result, base)
-                }
-            }
+        showAddServerDialog(::errorText) { base ->
+            closeShowcase()
+            store.save(base)
+            openShowcase(base)
         }
     }
 
@@ -232,6 +211,7 @@ class MainActivity : ComponentActivity() {
         queued = null
         if (action == TouchAction.Server) return addServer()
         val fromNative = showingNative
+        val fromProfile = profilePage != null && underProfile
         if (about != null) hideAbout()
         if (admin != null) hideAdmin()
         if (profilePage != null) hideProfile()
@@ -255,7 +235,8 @@ class MainActivity : ComponentActivity() {
                 else -> null
             }
             if (mode != null && !autoNative) {
-                displayNative(mode)
+                displayNative(mode, fromProfile)
+                underProfile = false
                 return
             }
             if (fromNative) {
@@ -264,6 +245,7 @@ class MainActivity : ComponentActivity() {
             }
             if (action == TouchAction.Profiles) {
                 native?.clear()
+                webTitleRoot = null
                 autoNative = true
                 underProfile = false
             }
@@ -312,6 +294,9 @@ class MainActivity : ComponentActivity() {
         addOnPictureInPictureModeChangedListener { info ->
             enteringPip = false
             val small = info.isInPictureInPictureMode
+            if (!small && android.os.Build.VERSION.SDK_INT >= 31) {
+                setPictureInPictureParams(android.app.PictureInPictureParams.Builder().setAutoEnterEnabled(false).build())
+            }
             menu.dismiss()
             showcase?.view?.evaluateJavascript(
                 "document.documentElement.classList.toggle('tt-pip', $small)", null
@@ -345,7 +330,10 @@ class MainActivity : ComponentActivity() {
                 }
                 systemBars(active)
                 playing = active
-                if (!active) menu.dismiss()
+                if (!active) {
+                    menu.dismiss()
+                    native?.onPlaybackEnded()
+                }
                 nav.visibility = if (active) View.GONE else View.VISIBLE
                 surface.visibility = if (active) View.VISIBLE else View.GONE
                 // Поля вокруг кадра — чёрные, как фон плеера витрины
@@ -451,7 +439,10 @@ class MainActivity : ComponentActivity() {
         showingNative = false
         underProfile = false
         returnToNative = false
-        val pages = NativeScreens(this, base, ::serverScreen, nav::update)
+        webHomeRequested = false
+        val pages = NativeScreens(this, NativeCatalog(base), ::serverScreen, nav::update, titleReady = { ready }) {
+            selectAction(TouchAction.Profile)
+        }
         native = pages
         nav.visibility = View.VISIBLE
         menu.visibility = View.GONE
@@ -500,7 +491,7 @@ class MainActivity : ComponentActivity() {
             when (message) {
                 ShowcaseMessage.Ready -> Unit
                 ShowcaseMessage.PlayerMenu -> if (playing && !isInPictureInPictureMode) menu.show()
-                ShowcaseMessage.BackUnhandled -> finish()
+                ShowcaseMessage.BackUnhandled -> if (returnToNative && !playing) displayNative() else finish()
                 ShowcaseMessage.ChangeServer -> showAddress()
                 is ShowcaseMessage.KeepScreenOn -> keepScreenOn(message.on)
                 is ShowcaseMessage.Player -> player.handle(message.command)
@@ -511,19 +502,24 @@ class MainActivity : ComponentActivity() {
             lastRoute = if (route == "/mine") mineRoute else route
             if (picking && route.startsWith("/title/")) closePicker()
             val path = route.substringBefore('?')
+            if (path != "/") webHomeRequested = false
             if (path == "/connect" || path == "/profiles" || path == "/guest/login") {
+                if (picking) closePicker()
                 if (showingNative) hideNative()
+                hideProfile()
+                underProfile = false
                 native?.clear()
+                webTitleRoot = null
                 autoNative = true
                 returnToNative = false
             }
             if (!picking && profilePage == null && admin == null && about == null) {
-                if (path == "/" && !playing) {
+                if (path == "/" && !playing && !webHomeRequested) {
                     if (returnToNative) displayNative()
                     else if (autoNative) showcase?.let { tryStartNative(it) }
                     else if (!showingNative) displayNative("all")
                 }
-                if (!showingNative) nav.update(lastRoute)
+                if (!showingNative) nav.update(if (returnToNative && webTitleRoot != null) native?.route ?: lastRoute else lastRoute)
             }
         }
         override fun onTouchReady(source: Showcase) {
@@ -563,17 +559,21 @@ class MainActivity : ComponentActivity() {
                     if (underProfile && !autoNative) displayNative()
                     underProfile = false
                 }
-                showingNative -> if (native?.back() != true) moveTaskToBack(true)
+                showingNative -> if (native?.back() != true) finish()
                 picking -> {
                     closePicker()
                     if (returnToNative) displayNative()
                 }
                 opened != null && ready && !playing -> {
-                    opened.view.evaluateJavascript("window.touchAtRoot && window.touchAtRoot()") { atRoot ->
-                        if (opened !== showcase || admin != null || profilePage != null || picking) return@evaluateJavascript
+                    val expectedRoute = lastRoute
+                    val rootTitle = webTitleRoot?.let { org.json.JSONObject.quote(it) } ?: "null"
+                    opened.view.evaluateJavascript("window.touchAtRoot && window.touchAtRoot($rootTitle)") { atRoot ->
+                        if (opened !== showcase || lastRoute != expectedRoute || showingNative ||
+                            admin != null || about != null || profilePage != null || picking || playing
+                        ) return@evaluateJavascript
                         if (atRoot == "true" && returnToNative) displayNative()
-                        else if (atRoot == "true") moveTaskToBack(true)
-                        else if (!opened.back()) selectAction(TouchAction.Home)
+                        else if (atRoot == "true") finish()
+                        else if (!opened.back()) { if (returnToNative) displayNative() else finish() }
                     }
                 }
                 opened != null -> if (!opened.back()) moveTaskToBack(true)

@@ -9,12 +9,16 @@
 ```sh
 git clone https://github.com/onedering/torsher-touch.git
 cd torsher-touch
-./gradlew :app:testDebugUnitTest :app:assemblePreview
+./gradlew :app:check :app:assemblePreview
 ```
 
 В Windows используй `gradlew.bat`. Готовый файл находится в `app/build/outputs/apk/preview/app-preview.apk`. Отладка в Preview отключена. Для обновления поверх установленного приложения требуется та же подпись. Локальная сборка использует тестовый ключ среды сборки.
 
 Для подписанной сборки `:app:assembleRelease` задай переменные `ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` и `ANDROID_KEY_PASSWORD`. Храни ключ и значения переменных за пределами репозитория.
+
+## Локальные проверки
+
+При первом запуске Robolectric загружает среду Android 15 (API 35). Команды для целевых тестов, Chromium и контрольных замеров приведены в [AGENTS.md](AGENTS.md). Перед выпуском сверь версию и сертификат. Для публикации Preview в этом репозитории добавь запись в CHANGELOG.md, подписанный APK в downloads и контрольную сумму последней строкой downloads/SHA256SUMS.txt. После обновления main GitHub Actions проверяет SHA-256 и создаёт предварительный выпуск.
 
 ## Проверка на устройстве
 

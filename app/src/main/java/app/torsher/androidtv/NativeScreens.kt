@@ -1,6 +1,8 @@
 package app.torsher.androidtv
 
 import androidx.compose.foundation.Image
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -24,38 +26,49 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
-val Gold = Color(0xffe8b84a)
-private val touchFont = FontFamily(Font(R.font.onest))
-
 @Composable
-fun Label(text:String, size:Int=16, color:Color=Color.White, bold:Boolean=false,
-          modifier:Modifier=Modifier, lines:Int=2) {
+fun Label(text: String, size: Int, modifier: Modifier = Modifier, color: Color = Color.White,
+          bold: Boolean = false, lines: Int = 2) {
     BasicText(text, modifier, style=TextStyle(color=color, fontSize=size.sp,
-        lineHeight=(size*1.28f).sp, fontFamily=touchFont,
+        lineHeight=(size*1.28f).sp, fontFamily=Onest,
         fontWeight=if(bold) FontWeight.Bold else FontWeight.Normal),
         maxLines=lines, overflow=TextOverflow.Ellipsis)
 }
 
 @Composable
 fun Art(api:NativeCatalog, path:String, modifier:Modifier) {
-    val bitmap by produceState<android.graphics.Bitmap?>(null,api,path) {
-        value=null
-        if(path.isBlank() || path=="null") return@produceState
-        value=api.image(path)
-        if(value==null) { delay(600); value=api.image(path) }
-    }
-    Box(modifier.background(Color(0xff141922))) {
-        bitmap?.let { Image(it.asImageBitmap(),null,Modifier.matchParentSize(),contentScale=ContentScale.Crop) }
+    key(api, path) {
+        val small = remember(path) { previewPath(path) }
+        val bitmap by produceState(api.cachedImage(path) ?: small?.let(api::cachedImage), api, path) {
+            if (path.isBlank() || path == "null") return@produceState
+            api.cachedImage(path)?.let { value = it; return@produceState }
+            if (small != null) {
+                if (value == null) value = api.image(small)
+                // Skip the larger request when the item scrolls out of composition.
+                if (value != null) delay(450)
+            }
+            api.image(path)?.let { value = it }
+            if (value == null) { delay(600); value = api.image(path) }
+        }
+        Crossfade(bitmap, modifier.background(Palette.surface), tween(EnterMillis), label = "Artwork") { image ->
+            if (image != null) Image(image.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        }
     }
 }
 
-internal class NativeScreens(activity:MainActivity, base:String,
-    private val toWeb:(String)->Unit, private val highlight:(String)->Unit) {
-    val api=NativeCatalog(base)
+internal class NativeScreens(activity:android.content.Context, val api:NativeCatalog,
+    private val toWeb:(String)->Unit, private val highlight:(String)->Unit,
+    private val titleReady: () -> Boolean = { true },
+    private val showProfile: () -> Unit = {}) {
+    private data class Visit(val tab: String, val profile: Boolean)
+    private val history = ArrayDeque<Visit>()
     var mode by mutableStateOf("all")
         private set
     private var stack by mutableStateOf(emptyList<String>())
     private var generation by mutableIntStateOf(0)
+    private var active by mutableStateOf(false)
+    private var refresh by mutableIntStateOf(0)
+    private var played = false
     val route get() = when(mode) {
         "all" -> "/"
         "library" -> "/library"
@@ -65,17 +78,23 @@ internal class NativeScreens(activity:MainActivity, base:String,
     val view = ComposeView(activity).apply {
         visibility=android.view.View.GONE
         setContent {
+            // Attaching a GONE ComposeView still creates its composition.
+            if (!active) return@setContent
             key(generation) {
                 val holder = rememberSaveableStateHolder()
                 Box(Modifier.fillMaxSize().background(Color.Black)) {
-                    holder.SaveableStateProvider(mode) {
-                        if (mode=="watchlist" || mode=="continue") NativeMine(api,mode,::open) { toWeb(route) }
+                    Box(Modifier.fillMaxSize().enterContent(mode)) {
+                      holder.SaveableStateProvider(mode) {
+                        if (mode=="watchlist" || mode=="continue") key(refresh) {
+                            NativeMine(api,mode,::open) { toWeb(route) }
+                        }
                         else if (mode=="discover") NativeDiscover(api,::open) { toWeb("/discover") }
-                        else NativeHome(api, mode, ::select, ::open) { toWeb(route) }
+                        else NativeHome(api, mode, ::select, ::open, refresh) { toWeb(route) }
+                      }
                     }
                     val id = stack.lastOrNull()
                     if(id!=null) {
-                        Box(Modifier.matchParentSize().background(Color.Black).clickable(
+                        Box(Modifier.matchParentSize().enterContent(id).background(Color.Black).clickable(
                             indication=null,interactionSource=remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                         ) { }) {
                             key(id) {
@@ -89,18 +108,54 @@ internal class NativeScreens(activity:MainActivity, base:String,
             }
         }
     }
-    fun clear() { api.clear(); generation++; stack=emptyList(); mode="all" }
-    private fun open(id:String) {
-        if(id.isNotBlank() && id!=stack.lastOrNull()) stack=stack.takeLast(9)+id
+    fun activate(next: String?, fromProfile: Boolean = false) {
+        if (next != null) navigate(next, fromProfile)
+        if (played) {
+            api.invalidateRows()
+            refresh++
+            played = false
+        }
+        active = true
     }
-    fun select(next:String) {
+
+    fun onPlaybackEnded() { played = true }
+
+    fun clear() {
+        history.clear()
+        active = false
+        played = false
+        api.clear()
+        generation++
+        stack = emptyList()
+        mode = "all"
+    }
+    private fun open(id:String) {
+        if (id.isBlank() || id == stack.lastOrNull()) return
+        // Use the full page directly. The native fallback is only for a reloading WebView.
+        if (titleReady()) {
+            stack = emptyList()
+            toWeb("/title/" + android.net.Uri.encode(id, ":"))
+        } else {
+            stack = stack.takeLast(9) + id
+        }
+    }
+    fun select(next: String) = navigate(next, false)
+
+    private fun navigate(next: String, fromProfile: Boolean) {
+        if (active && (next != mode || fromProfile)) {
+            if (history.size >= 32) history.removeFirst()
+            history.addLast(Visit(mode, fromProfile))
+        }
         stack=emptyList()
         mode=next
         highlight(route)
     }
     fun back():Boolean {
         if(stack.isNotEmpty()) { stack=stack.dropLast(1);return true }
-        if(mode!="all") { select("all");return true }
-        return false
+        val previous = history.removeLastOrNull() ?: return false
+        mode = previous.tab
+        highlight(route)
+        if (previous.profile) showProfile()
+        return true
     }
 }

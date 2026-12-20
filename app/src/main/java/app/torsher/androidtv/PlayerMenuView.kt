@@ -1,13 +1,15 @@
 package app.torsher.androidtv
 
+import androidx.core.view.isVisible
+
 import android.content.Context
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.widget.*
 
-class PlayerMenuView(context: Context, private val choose: (TouchAction)->Unit) : FrameLayout(context) {
-    val isOpen get() = visibility == VISIBLE
+class PlayerMenuView @JvmOverloads constructor(context: Context, private val choose: (TouchAction)->Unit = {}) : FrameLayout(context) {
+    val isOpen get() = isVisible
     fun show() { visibility = VISIBLE }
     fun dismiss() { visibility = GONE }
     private fun dp(i:Int) = (resources.displayMetrics.density*i).toInt()
@@ -45,6 +47,15 @@ class PlayerMenuView(context: Context, private val choose: (TouchAction)->Unit) 
         for ((action,label) in listOf(TouchAction.Rewind to "−10 с",TouchAction.Toggle to "▶ Ⅱ",TouchAction.Forward to "+10 с")) {
             row.addView(button(label,action).apply { contentDescription=context.getString(action.label) },LinearLayout.LayoutParams(0,dp(64),1f))
         }
+        panel.addView(TextView(context).apply {
+            setText(R.string.touch_menu)
+            setTextColor(Color.WHITE)
+            textSize = 17f
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(42)
+            setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.nav_more, 0, 0, 0)
+            compoundDrawablePadding = dp(10)
+        })
         panel.addView(row)
         if (android.os.Build.VERSION.SDK_INT>=26 && context.packageManager.hasSystemFeature("android.software.picture_in_picture"))
             panel.addView(button(context.getString(R.string.touch_pip),TouchAction.Pip,true))
