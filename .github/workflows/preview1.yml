@@ -1,0 +1,29 @@
+name: Publish Torsher Touch 1.11.0 preview 1
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/preview1.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'onedering/torsher-touch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify the signed APK and publish preview 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: onedering/torsher-touch
+          REV: e67e745d5114fe969d6da94d1002aaaf375e4e79
+          TAG: v1.11.0-preview.1
+          APK: Torsher-Touch-1.11.0-preview1.apk
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 "https://raw.githubusercontent.com/$GH_REPO/$REV/downloads/$APK" -o "$APK"
+          echo "27dd499878c577ba5cb425ab3be1b53517eaf82002078d7e5e683d547101a897  $APK" > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+          gh release create "$TAG" "$APK" SHA256SUMS.txt --target "$REV" --prerelease \
+            --title "Torsher Touch 1.11.0 Preview 1" \
+            --notes "Неофициальный клиент Torsher для Android 7.0 и новее. Сенсорное меню, плеер Media3 и панель управления. Для установки скачайте APK из Assets и введите адрес своего сервера. Сборка подписана тестовым ключом. На реальном устройстве пока не проверена."
