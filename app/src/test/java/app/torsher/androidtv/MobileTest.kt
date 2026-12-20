@@ -7,9 +7,13 @@ class MobileTest {
     @Test fun tabsTrackNavigation() {
         assertEquals(TouchAction.Home, tabFor("/"))
         assertEquals(TouchAction.Search, tabFor("/search?q=moon"))
-        assertEquals(TouchAction.Mine, tabFor("/mine/"))
-        assertEquals(TouchAction.Library, tabFor("/library"))
-        assertEquals(TouchAction.More, tabFor("/profiles"))
+        assertEquals(TouchAction.Player, tabFor("/mine/"))
+        assertEquals(TouchAction.Profile, tabFor("/mine?section=watchlist"))
+        assertEquals(TouchAction.Profile, tabFor("/library"))
+        assertEquals(TouchAction.Profile, tabFor("/profiles"))
+        assertEquals(TouchAction.Player, tabFor("/mine?section=continue"))
+        assertEquals(TouchAction.Player, tabFor("/play/library/1"))
+        assertEquals(TouchAction.Profile, tabFor("/profile"))
     }
 
     @Test fun videoFitsAfterRotation() {

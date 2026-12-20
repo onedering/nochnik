@@ -45,7 +45,9 @@ class Showcase(
     val view = WebView(context)
 
     private fun asset(name: String) = view.context.assets.open(name).bufferedReader().use { it.readText() }
-    private val touchScript = (asset("touch.js") + "\n" + asset("discover.js")).replace("\"/*MOBILE_CSS*/\"", JSONObject.quote(asset("mobile.css")))
+    private val touchScript = listOf("touch.js", "discover.js", "navigation.js", "shelf.js", "covers.js")
+        .joinToString("\n") { asset(it) }
+        .replace("\"/*MOBILE_CSS*/\"", JSONObject.quote(asset("mobile.css") + "\n" + asset("pixel.css")))
     private val origin = originOf(base)
     private var reply: JavaScriptReplyProxy? = null
 
@@ -57,6 +59,7 @@ class Showcase(
             allowFileAccess = false
             allowContentAccess = false
             domStorageEnabled = true
+            cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
             // Плеер стартует сам после выбора файла, без отдельного жеста
             mediaPlaybackRequiresUserGesture = false
         }
@@ -78,6 +81,7 @@ class Showcase(
 
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             WebViewCompat.addDocumentStartJavaScript(view, documentStartScript(version, deviceProfile), setOf(origin))
+            WebViewCompat.addDocumentStartJavaScript(view, asset("covers.js"), setOf(origin))
         }
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
             WebViewCompat.addWebMessageListener(view, BRIDGE_OBJECT, setOf(origin)) { _, message, _, isMainFrame, replyProxy ->

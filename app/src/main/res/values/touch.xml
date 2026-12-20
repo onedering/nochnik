@@ -11,7 +11,6 @@
   <string name="touch_rewind">Rewind</string>
   <string name="touch_forward">Fast forward</string>
   <string name="touch_leave">Back to title</string>
-  <string name="nav_more">More</string>
   <string name="nav_movies">Movies</string>
   <string name="nav_series">Series</string>
   <string name="nav_catalog">Catalog</string>
@@ -20,4 +19,10 @@
   <string name="nav_library">Library</string>
   <string name="nav_videos">Home videos</string>
   <string name="nav_discover">Discover</string>
+  <string name="nav_player">Player</string>
+  <string name="nav_profile">Profile</string>
+  <string name="nav_switch">Switch profile</string>
+  <string name="nav_media">Library</string>
+  <string name="nav_manage">Management</string>
+  <string name="nav_viewer">Viewer</string>
 </resources>

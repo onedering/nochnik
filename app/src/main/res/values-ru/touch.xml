@@ -2,7 +2,7 @@
   <string name="touch_close_panel">К витрине</string>
   <string name="touch_reload">Обновить</string>
   <string name="touch_menu">Меню. Можно перетащить</string>
-  <string name="touch_home">Главная</string>
+  <string name="touch_home">Главное</string>
   <string name="touch_search">Поиск</string>
   <string name="touch_library">Библиотека</string>
   <string name="touch_mine">Моё</string>
@@ -11,7 +11,6 @@
   <string name="touch_rewind">Перемотать назад</string>
   <string name="touch_forward">Перемотать вперёд</string>
   <string name="touch_leave">Вернуться к фильму</string>
-  <string name="nav_more">Ещё</string>
   <string name="nav_movies">Фильмы</string>
   <string name="nav_series">Сериалы</string>
   <string name="nav_catalog">Каталог</string>
@@ -19,5 +18,11 @@
   <string name="nav_profiles">Профили</string>
   <string name="nav_library">Библиотека</string>
   <string name="nav_videos">Домашние видео</string>
-  <string name="nav_discover">Что посмотреть</string>
+  <string name="nav_discover">Что\nпосмотреть</string>
+  <string name="nav_player">Плеер</string>
+  <string name="nav_profile">Профиль</string>
+  <string name="nav_switch">Сменить профиль</string>
+  <string name="nav_media">Медиатека</string>
+  <string name="nav_manage">Управление</string>
+  <string name="nav_viewer">Зритель</string>
 </resources>

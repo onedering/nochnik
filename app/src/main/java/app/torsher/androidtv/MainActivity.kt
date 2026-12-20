@@ -28,31 +28,69 @@ class MainActivity : ComponentActivity() {
     private val menu by lazy { TouchMenu(this, ::selectAction) }
 
     private var picking = false
+    private var profilePage: ProfilePage? = null
+    private var lastRoute = "/"
+    private var selection = 0
+    private var mineRoute = "/mine" 
+
+    private fun hideProfile() {
+        val page = profilePage ?: return
+        profilePage = null
+        content.removeView(page)
+        showcase?.view?.visibility = View.VISIBLE
+        nav.update(lastRoute)
+    }
+
+    private fun showProfile(opened: Showcase) {
+        val page = ProfilePage(this, ::selectAction)
+        profilePage = page
+        opened.view.visibility = View.GONE
+        content.addView(page, 0, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+        nav.update("/profile")
+        opened.view.evaluateJavascript("window.touchViewer ? window.touchViewer() : null") {
+            if (page === profilePage) page.bind(it ?: "null")
+        }
+    }
+
     private fun closePicker() {
         picking = false
         showcase?.view?.let { web ->
             web.evaluateJavascript("window.touchPick && window.touchPick(false)", null)
-            nav.update(web.url.orEmpty().substringAfter('#', "/"))
+            nav.update(lastRoute)
         }
     }
 
     private fun selectAction(action: TouchAction) {
         val opened = showcase ?: return
+        val request = ++selection
         if (picking) closePicker()
+        if (profilePage != null && action != TouchAction.Panel) hideProfile()
+        if (action.path != null || action == TouchAction.Profile || action == TouchAction.Discover) {
+            androidx.core.view.WindowCompat.getInsetsController(window, opened.view)
+                .hide(androidx.core.view.WindowInsetsCompat.Type.ime())
+            opened.view.evaluateJavascript("document.activeElement && document.activeElement.blur()", null)
+        }
         when (action) {
             TouchAction.Discover -> {
                 opened.view.evaluateJavascript("!!(window.touchPick && window.touchPick(true))") {
-                    if (it == "true" && showcase === opened) {
+                    if (it == "true" && showcase === opened && request == selection) {
                         picking = true
                         nav.update("/discover")
                     }
                 }
             }
-            TouchAction.More -> menu.showOptions()
+            TouchAction.Profile -> showProfile(opened)
             TouchAction.Panel -> startActivity(Intent(this, PanelActivity::class.java))
             TouchAction.Server -> showAddress()
             else -> {
-                action.path?.let { opened.view.evaluateJavascript("location.hash = '#$it'", null) }
+                action.path?.let { path ->
+                    if (path.startsWith("/mine?")) mineRoute = path
+                    nav.update(path)
+                    val target = org.json.JSONObject.quote(path)
+                    opened.view.evaluateJavascript(
+                        "window.touchNavigate ? window.touchNavigate($target) : (location.hash = $target)", null
+                    )
+                }
                 action.key?.let { opened.sendKey(it) }
             }
         }
@@ -92,6 +130,7 @@ class MainActivity : ComponentActivity() {
             surface,
             send = { showcase?.send(it) },
             onActiveChanged = { active ->
+                if (active) hideProfile()
                 menu.playing = active
                 menu.visibility = if (active) View.VISIBLE else View.GONE
                 nav.visibility = if (active) View.GONE else View.VISIBLE
@@ -102,9 +141,7 @@ class MainActivity : ComponentActivity() {
             },
         )
         root = FrameLayout(this).apply {
-            fitDevice { keyboard ->
-                nav.visibility = if (keyboard || menu.playing) View.GONE else View.VISIBLE
-            }
+            fitDevice()
             addView(surface, MATCH_PARENT, MATCH_PARENT)
             addView(shell, MATCH_PARENT, MATCH_PARENT)
         }
@@ -130,6 +167,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        immersive()
         showcase?.resume()
         player.resumeToForeground()
     }
@@ -206,6 +244,8 @@ class MainActivity : ComponentActivity() {
         val opened = showcase ?: return
         player.release()
         picking = false
+        profilePage = null
+        selection++
         showcase = null
         keepScreenOn(false)
         root.removeView(menu)
@@ -232,8 +272,9 @@ class MainActivity : ComponentActivity() {
         }
 
         override fun onRoute(route: String) {
+            lastRoute = if (route == "/mine") mineRoute else route
             if (picking) closePicker()
-            nav.update(route)
+            if (profilePage == null) nav.update(lastRoute)
         }
         override fun onPageStarted() = player.release()
 
@@ -253,6 +294,7 @@ class MainActivity : ComponentActivity() {
         override fun handleOnBackPressed() {
             val opened = showcase
             when {
+                profilePage != null -> hideProfile()
                 picking -> closePicker()
                 opened != null -> if (!opened.back()) finish()
                 // Back на экране подключения возвращает к адресу, как на webOS

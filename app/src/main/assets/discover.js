@@ -37,7 +37,7 @@
   head.append(make('h1','','Что посмотреть'),reset);
   form.append(filters,pick);
   page.append(head,form,message,result);
-  let current, genres, lastId;
+  let current, genres, lastId, stopShelf;
   async function catalog(path, params, owner) {
     const url = new URL('./api/catalog/'+path,location.href);
     const lang = document.documentElement.lang || 'ru';
@@ -96,8 +96,9 @@
     const open = make('button','tt-primary','Открыть в Torsher');
     open.onclick = () => {
       const target = '#/title/'+encodeURIComponent(String(card.id)).replace(/%3A/g,':');
-      location.hash = target;
       window.touchPick(false);
+      if (window.touchNavigate) window.touchNavigate(target.slice(1));
+      else location.hash = target;
     };
     body.append(open);
     box.append(body);
@@ -139,10 +140,13 @@
     } finally { if (owner===current) pick.disabled=false; }
   };
   window.touchPick = show => {
+    if (stopShelf) stopShelf();
+    stopShelf = null;
     if (show) {
       if (document.activeElement) document.activeElement.blur();
       document.body.append(page);
       page.scrollTop=0;
+      if (window.touchShelf) stopShelf = window.touchShelf(page);
       clear();
       loadGenres();
     } else {

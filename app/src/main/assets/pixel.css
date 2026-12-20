@@ -1,0 +1,208 @@
+/* Torsher Touch, 2026-12-21. Keep the document transparent during native playback. */
+html:root {
+  --color-bg: #000;
+  --color-surface: #11141b;
+  --color-surface-raised: #161a22;
+  --color-surface-raised-2: #222732;
+  --color-text-muted: #b6b6bd;
+  --color-text-dim: #96969e;
+  --color-accent: #e8b84a;
+  --color-accent-ink: #1c0d00;
+}
+html.native-video, html.native-video body { background: transparent }
+.tt-picker { background: #000 }
+.tt-card, .tt-poster { background: var(--color-surface) }
+.tt-select { background: var(--color-surface-raised); border-color: #303034 }
+.tt-reset, .tt-meta { color: var(--color-accent) }
+.tt-primary, #app .title__actions .title__primary {
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
+}
+#app .tt-tabs { background: linear-gradient(#000, #000a, transparent) }
+#app .tt-tabs[style*="background-color"] { background-color: #000 !important }
+#app .tt-tabs a[aria-current] { box-shadow: inset 0 -3px var(--color-accent) }
+#app .search .search-field .field { background: var(--color-surface-raised) }
+#app .search .search-field .field:focus { outline-color: var(--color-accent) }
+
+@media (max-width: 1366px), (orientation: portrait), (max-height: 540px) {
+  #app .home .backdrop__scrim--bottom { background: linear-gradient(0deg,#000 3%,#000c 42%,#0001 90%) }
+  #app .title__shade { background: linear-gradient(0deg,#000 5%,#000c 40%,#0001 96%) }
+  #app .sources__shade { background: #000e }
+
+  /* Keep the ratings and age in the first row. The summary owns the next line. */
+  #app .title__meta-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    min-width: 0;
+    max-width: 100%;
+    margin: 0 0 14px;
+    line-height: 1.45;
+    white-space: normal;
+  }
+  #app .title__rating {
+    flex: 0 1 auto;
+    max-width: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    font-variant-numeric: tabular-nums;
+  }
+  #app .title__rating .ratings__item {
+    margin: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+  #app .title__age { margin: 0; flex: none; white-space: nowrap }
+  #app .title__meta {
+    order: 1;
+    flex: 0 0 100%;
+    overflow: visible;
+    overflow-wrap: anywhere;
+    white-space: normal;
+    text-overflow: clip;
+    color: var(--color-text-muted);
+  }
+  #app .title__rating + .title__meta::before { content: none; margin: 0 }
+
+  /* Intrinsically long country and studio names cannot size the next column. */
+  #app .title .facts {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 17px 14px;
+    width: 100%;
+    max-width: 100%;
+    margin: 0;
+    padding: 0;
+    line-height: 1.4;
+  }
+  #app .title .facts__item { min-width: 0 }
+  #app .title .facts__label, #app .title .facts__value {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    word-break: normal;
+    margin: 0;
+  }
+  #app .title .facts__label { color: #a4a4ab; font-size: 13px; margin-bottom: 3px }
+  #app .title .facts__value { font-size: 15px; font-variant-numeric: tabular-nums }
+  #app .title .about__aka { overflow-wrap: anywhere }
+  #app .title .title__tags { max-width: 100% }
+
+  /* A horizontal, touch-scrollable list of personal sections. */
+  #app .mine {
+    display: flex;
+    flex-direction: column;
+    padding: 12px var(--safe-x) 0;
+  }
+  #app .mine .mine__left, #app .mine .mine__right,
+  #app .mine > .schedule, #app .mine > .mine-personal {
+    position: relative;
+    top: auto;
+    right: auto;
+    bottom: auto;
+    left: auto;
+    min-width: 0;
+    min-height: 0;
+    width: 100%;
+    flex: 1 1 0%;
+  }
+  #app .mine .mine__left { flex: 0 0 auto }
+  #app .mine__sections-frame { flex: none; min-width: 0 }
+  #app .mine__sections {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 8px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    margin: 0 calc(-1 * var(--safe-x));
+    padding: 3px var(--safe-x) 7px;
+    scroll-padding-inline: var(--safe-x);
+    scrollbar-width: none;
+  }
+  #app .mine__section {
+    flex: 0 0 auto;
+    max-width: 84vw;
+    height: 44px;
+    padding: 0 16px;
+    color: #dddde2;
+    background: var(--color-surface-raised);
+    font-size: 15px;
+  }
+  #app .mine .mine__section--selected,
+  #app .mine .mine__section[aria-pressed="true"] {
+    background: var(--color-accent);
+    color: var(--color-accent-ink);
+    font-weight: 600;
+  }
+  #app .mine__section-count:empty { display: none }
+  #app .mine-header__filters--native { overflow-x: auto; overflow-y: hidden }
+  #app .mine-header__track .chip { min-height: 44px }
+  #app .mine__right > .mine-section {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    min-width: 0;
+  }
+  #app .mine__right > .mine-section > .mine-header {
+    position: static;
+    flex: none;
+    min-width: 0;
+    padding: 8px 0 10px;
+  }
+  #app .mine__right .mine-header__heading,
+  #app .mine__right .mine-header__title {
+    height: auto;
+    min-width: 0;
+    flex-wrap: wrap;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  #app .mine__right .mine-header__title { font-size: 20px; line-height: 1.25 }
+  #app .mine__right .mine-header__controls { margin-top: 8px; padding: 0 }
+  #app .mine__right .mine__viewport {
+    position: relative;
+    flex: 1 1 0%;
+    top: auto;
+    left: auto;
+    min-height: 0;
+    margin-left: calc(-1 * var(--focus-ring-gap));
+  }
+  #app .mine__column--native { padding-bottom: 28px; overflow-x: hidden; overflow-y: auto }
+
+  /* The server's Vue grid calculates scroll offsets in groups of four items.
+     One, two or four columns keep each group on a whole number of rows. */
+  #app .mine .mine__grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px 12px;
+  }
+  #app .mine .mine__grid--continue { grid-template-columns: minmax(0, 1fr) }
+  #app .mine .mine__grid > [data-index],
+  #app .mine .mine__grid .continue-card,
+  #app .mine .mine__grid .poster-card { width: 100%; max-width: 100%; min-width: 0 }
+  #app .mine .continue-card__title { font-size: 16px }
+  #app .mine .continue-card__meta { font-size: 14px }
+  #app .mine .continue-card__title, #app .mine .continue-card__meta {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  #app .mine__empty { padding: 12px 0 }
+  @media (max-width: 349px) {
+    #app .title .facts { grid-template-columns: minmax(0, 1fr) }
+  }
+  @media (min-width: 620px) {
+    #app .title .facts { grid-template-columns: repeat(3, minmax(0, 1fr)) }
+    #app .mine .mine__grid { grid-template-columns: repeat(4, minmax(0, 1fr)) }
+    #app .mine .mine__grid--continue { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  }
+  @media (max-height: 500px) {
+    #app .mine { padding-top: 3px }
+    #app .mine__right > .mine-section > .mine-header { padding: 2px 0 }
+    #app .mine__right .mine-header__controls { margin-top: 4px }
+    #app .mine__right .mine-header__title { font-size: 16px }
+  }
+}

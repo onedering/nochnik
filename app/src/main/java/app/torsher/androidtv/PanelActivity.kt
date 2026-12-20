@@ -88,7 +88,7 @@ class PanelActivity : ComponentActivity() {
         browser = web
         val bar = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(Color.rgb(22, 26, 34))
+            setBackgroundColor(Color.BLACK)
             addView(Button(context).apply {
                 setText(R.string.touch_close_panel)
                 setTextColor(Color.rgb(238, 193, 91))
@@ -133,6 +133,7 @@ class PanelActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        immersive()
         browser?.onResume()
     }
 

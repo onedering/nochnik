@@ -17,9 +17,10 @@ enum class TouchAction(val label: Int, val path: String? = null, val key: Int? =
     Home(R.string.touch_home, "/"),
     Search(R.string.touch_search, "/search"),
     Library(R.string.nav_library, "/library"),
-    Mine(R.string.touch_mine, "/mine"),
+    Mine(R.string.touch_mine, "/mine?section=watchlist"),
     Discover(R.string.nav_discover),
-    More(R.string.nav_more),
+    Profile(R.string.nav_profile),
+    Player(R.string.nav_player, "/mine?section=continue"),
     Movies(R.string.nav_movies, "/movies"),
     Series(R.string.nav_series, "/series"),
     Catalog(R.string.nav_catalog, "/catalog"),
@@ -55,13 +56,9 @@ class TouchMenu(context: Context, private val choose: (TouchAction) -> Unit) : T
         if (playing) postDelayed(fade, 2800)
     }
 
-    fun showOptions() {
-        val actions = if (playing) {
-            listOf(TouchAction.Toggle, TouchAction.Rewind, TouchAction.Forward, TouchAction.Back, TouchAction.Panel)
-        } else {
-            listOf(TouchAction.Panel, TouchAction.Library, TouchAction.Movies, TouchAction.Series, TouchAction.Catalog,
-                TouchAction.Videos, TouchAction.Profiles, TouchAction.Settings, TouchAction.Server)
-        }
+    private fun showOptions() {
+        if (!playing) return
+        val actions = listOf(TouchAction.Toggle, TouchAction.Rewind, TouchAction.Forward, TouchAction.Back, TouchAction.Panel)
         AlertDialog.Builder(context, android.R.style.Theme_Material_Dialog_Alert)
             .setItems(actions.map { context.getString(it.label) }.toTypedArray()) { _, which -> choose(actions[which]) }
             .show()

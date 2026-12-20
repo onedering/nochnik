@@ -70,7 +70,7 @@ sealed interface ShellScreen {
 
 // Цвета из @torsher/tokens
 private object Palette {
-    val bg = Color(0xFF0B0D12)
+    val bg = Color(0xFF000000)
     val surface = Color(0xFF161A22)
     val text = Color(0xFFF2F4F8)
     val muted = Color(0xFF9AA3B2)
