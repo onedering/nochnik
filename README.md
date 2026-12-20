@@ -2,7 +2,7 @@
 
 [Скачать APK для Android](downloads/Torsher-Touch-1.11.0-preview1.apk?raw=true) · [SHA-256](downloads/SHA256SUMS.txt)
 
-Неофициальная адаптация [Torsher 1.11.0 для Android TV](https://github.com/torsher-app/torsher/tree/v1.11.0/apps/tv-shell-android) для сенсорных устройств. Пакет `local.torsher.touch` устанавливается рядом с телевизионным клиентом.
+Неофициальная адаптация [Torsher 1.11.0 для Android TV](https://github.com/torsher-app/) для сенсорных устройств. Пакет `local.torsher.touch` устанавливается рядом с телевизионным клиентом.
 
 ## Подключение
 
