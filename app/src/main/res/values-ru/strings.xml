@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Adapted from Torsher for Touch, 2026-12-20 -->
+<resources>
+  <string name="shell_tagline">Витрина и управление домашним кинотеатром</string>
+  <string name="shell_address_label">Адрес сервера</string>
+  <string name="shell_address_hint">Введи адрес Torsher в домашней сети без /panel/</string>
+  <string name="shell_connect">Подключиться</string>
+  <string name="shell_connecting">Подключаемся к %1$s</string>
+  <string name="shell_change_address">Сменить адрес</string>
+  <string name="shell_errors_invalid">Введите адрес вида 192.168.1.10:8080</string>
+  <string name="shell_errors_timeout">%1$s не ответил за 5 секунд. Проверьте, что сервер запущен, а устройство в той же сети</string>
+  <string name="shell_errors_unreachable">Не удалось связаться с %1$s. Проверьте адрес и что сервер запущен</string>
+  <string name="shell_errors_not_torsher">%1$s ответил, но это не сервер Torsher. Проверьте адрес и порт</string>
+  <string name="shell_webview_outdated">Android System WebView %1$s слишком старый для Torsher. Обновите его в Google Play и откройте Torsher снова</string>
+  <string name="shell_continue_anyway">Всё равно продолжить</string>
+</resources>

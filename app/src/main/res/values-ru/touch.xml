@@ -1,0 +1,14 @@
+<resources>
+  <string name="touch_close_panel">К витрине</string>
+  <string name="touch_reload">Обновить</string>
+  <string name="touch_menu">Меню. Можно перетащить</string>
+  <string name="touch_home">Главная</string>
+  <string name="touch_search">Поиск</string>
+  <string name="touch_library">Библиотека</string>
+  <string name="touch_mine">Моё</string>
+  <string name="touch_panel">Панель управления</string>
+  <string name="touch_toggle">Пуск / пауза</string>
+  <string name="touch_rewind">Перемотать назад</string>
+  <string name="touch_forward">Перемотать вперёд</string>
+  <string name="touch_leave">Вернуться к фильму</string>
+</resources>
