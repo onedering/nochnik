@@ -6,6 +6,15 @@ import org.junit.Test
 
 // Те же случаи, что у обёртки webOS (apps/tv-shell-webos/src/server.test.ts)
 class ServerAddressTest {
+    @org.junit.Test fun originalInterfaceStaysOnTheServerWithoutPanelOrForeignLinks() {
+        val base = "https://media.example/tv"
+        org.junit.Assert.assertTrue(allowsStockUrl(base, showcaseUrl(base) + "#/mine"))
+        for (invalid in listOf("https://media.example/tv/panel/", "https://other.example/tv",
+            "https://media.example:444/tv", "http://media.example/tv", "https://foo@media.example/tv")) {
+            org.junit.Assert.assertFalse(allowsStockUrl(base, invalid))
+        }
+    }
+
     @Test
     fun normalizesAddresses() {
         mapOf(
@@ -35,6 +44,7 @@ class ServerAddressTest {
     fun buildsServerUrls() {
         assertEquals("http://192.0.2.10:8080/api/health", healthUrl("http://192.0.2.10:8080"))
         assertEquals("https://media.example/torsher/?platform=web", showcaseUrl("https://media.example/torsher"))
+        assertEquals("https://media.example/torsher/?platform=tv", showcaseUrl("https://media.example/torsher", tv = true))
     }
 
     @Test

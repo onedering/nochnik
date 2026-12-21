@@ -12,15 +12,26 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
+import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.ceil
 
-private val mineSurface = Color(0xFF151820)
-private val mineText = Palette.muted
+private fun JSONObject.watchedPoster(): JSONObject {
+    val id = getString("titleId")
+    val meta = optJSONObject("metadata")
+    val title = meta?.takeUnless { it.isNull("title") }?.optString("title")?.takeIf { it.isNotBlank() }
+    val card = JSONObject().put("id", id).put("title", title ?: id)
+        .put("year", meta?.opt("year")).put("poster", meta?.opt("poster"))
+    val rating = optInt("ownRating")
+    if (rating in 1..10) {
+        val badge = JSONObject().put("source", "Моя оценка").put("value", rating)
+        card.put("posterRatings", JSONArray().put(badge))
+    }
+    return card
+}
 
 @Composable
 private fun ResumeTile(api:NativeCatalog,row:JSONObject,open:(String)->Unit) {
@@ -42,18 +53,18 @@ private fun ResumeTile(api:NativeCatalog,row:JSONObject,open:(String)->Unit) {
             else -> null
         }
     ).joinToString(" · ")
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(CardRadius)).background(mineSurface)
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(CardRadius)).background(Palette.surface)
         .clickable(role=Role.Button) { open(id) }.padding(12.dp),
         horizontalArrangement=Arrangement.spacedBy(14.dp), verticalAlignment=Alignment.CenterVertically) {
         Art(api,meta?.optString("poster").orEmpty(),Modifier.width(82.dp).aspectRatio(2f/3).clip(RoundedCornerShape(10.dp)))
         Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(7.dp)) {
-            Label(title,17,color = Color.White,bold = true)
+            Label(title,17,bold = true)
             if(detail.isNotBlank()) Label(detail,14,color = Gold)
             if(meta!=null && !meta.isNull("episodeTitle") && meta.optString("episodeTitle").isNotBlank())
-                Label(meta.optString("episodeTitle"),13,color = mineText)
+                Label(meta.optString("episodeTitle"),13,color = Palette.muted)
             if(!next && duration>0) {
                 val share=(position/duration).toFloat().coerceIn(0f,1f)
-                Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(3.dp)).background(Color(0xFF383D46))) {
+                Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(3.dp)).background(Palette.glass)) {
                     Box(Modifier.fillMaxWidth(share).fillMaxHeight().background(Gold))
                 }
             }
@@ -63,7 +74,7 @@ private fun ResumeTile(api:NativeCatalog,row:JSONObject,open:(String)->Unit) {
 
 @Composable
 private fun MineButton(text:String,action:()->Unit) {
-    Box(Modifier.clip(RoundedCornerShape(24.dp)).background(mineSurface)
+    Box(Modifier.clip(RoundedCornerShape(24.dp)).background(Palette.surface)
         .clickable(role=Role.Button,onClick=action).heightIn(min=48.dp).padding(horizontal=14.dp),
         contentAlignment=Alignment.Center) { Label(text,14,color = Gold,bold = true) }
 }
@@ -71,6 +82,7 @@ private fun MineButton(text:String,action:()->Unit) {
 @Composable
 fun NativeMine(api:NativeCatalog,mode:String,open:(String)->Unit,fallback:()->Unit) {
     val resume=mode=="continue"
+    val watched=mode=="watched"
     key(api,mode) {
         var viewer by remember { mutableStateOf<NativeCatalog.Viewer?>(null) }
         var entries by remember { mutableStateOf(emptyList<JSONObject>()) }
@@ -86,23 +98,35 @@ fun NativeMine(api:NativeCatalog,mode:String,open:(String)->Unit,fallback:()->Un
                 val active = reads.read { api.viewer() }
                 if(viewer!=active) entries=emptyList()
                 viewer=active
-                val query=mapOf("offset" to entries.size.toString(),"language" to active.language,
-                    "kind" to "all","sort" to "added","rating" to "any")
+                val guestResume = resume && active.guest
+                val pageQuery=mapOf("offset" to entries.size.toString(),"language" to active.language,
+                    "sort" to "added")
+                val query=pageQuery+mapOf("kind" to "all","rating" to "any")
                 val data = reads.read {
-                    if(resume) api.get("/api/mine/v1/continue",query+mapOf(
-                        "expectedProfileId" to active.id,"state" to "normal"))
-                    else api.get("/api/mine/items",query+("section" to "watchlist"))
+                    when {
+                        watched -> api.get("/api/mine/v1/watched",pageQuery+mapOf(
+                            "expectedProfileId" to active.id,"limit" to "40"))
+                        guestResume -> api.get("/api/home/continue", mapOf(
+                            "mode" to "all", "language" to active.language,
+                            "personalContinue" to "1", "expectedProfileId" to active.id))
+                        resume -> api.get("/api/mine/v1/continue",query+mapOf(
+                            "expectedProfileId" to active.id,"state" to "normal"))
+                        else -> api.get("/api/mine/items",query+("section" to "watchlist"))
+                    }
                 }
-                // The watchlist endpoint uses the session and has no profile query parameter.
-                if((data.has("profileId") && data.optString("profileId")!=active.id) || reads.read { api.viewer() } != active)
+                // Watched guarantees the requested profile. The watchlist uses only the session.
+                if ((watched || data.has("profileId")) && data.optString("profileId") != active.id)
                     throw NativeCatalog.Failure(409)
+                if (!watched && reads.read { api.viewer() } != active) throw NativeCatalog.Failure(409)
                 val page=data.getJSONArray("items")
-                val keyName=if(resume) "titleId" else "id"
+                val keyName=if(watched || (resume && !guestResume)) "titleId" else "id"
                 val batch=(0 until page.length()).map { i ->
-                    page.getJSONObject(i).also { require(!it.isNull(keyName) && it.getString(keyName).isNotBlank()) }
+                    val item=page.getJSONObject(i)
+                    require(!item.isNull(keyName) && item.getString(keyName).isNotBlank())
+                    if(watched) item.watchedPoster() else item
                 }
                 entries=entries+batch
-                more=batch.isNotEmpty() && entries.size<data.optInt("total",entries.size)
+                more=!guestResume && batch.isNotEmpty() && entries.size<data.optInt("total",entries.size)
             } catch(e:CancellationException) { throw e }
             catch(e:Exception) {
                 if (!e.isTemporaryMineFailure()) entries=emptyList()
@@ -110,30 +134,39 @@ fun NativeMine(api:NativeCatalog,mode:String,open:(String)->Unit,fallback:()->Un
                 more=false
             } finally { loading=false }
         }
-        Column(Modifier.fillMaxSize().background(Color.Black)) {
+        Column(Modifier.fillMaxSize().background(Palette.bg)) {
             Row(Modifier.fillMaxWidth().padding(16.dp),verticalAlignment=Alignment.CenterVertically,
                 horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                Label(if(resume) "Продолжить" else "Буду смотреть",21,color = Color.White,bold = true,modifier = Modifier.weight(1f))
+                val title = when {
+                    watched -> "Просмотрено"
+                    resume -> "Продолжить"
+                    else -> "Буду смотреть"
+                }
+                Label(title,21,bold = true,modifier = Modifier.weight(1f))
                 MineButton("Все разделы",fallback)
             }
-            LazyVerticalGrid(columns=GridCells.Adaptive(if(resume) 300.dp else 112.dp),
+            val detailed = resume && viewer?.guest == false
+            LazyVerticalGrid(columns=GridCells.Adaptive(if(detailed) 300.dp else 112.dp),
                 modifier=Modifier.fillMaxSize(),contentPadding=PaddingValues(start=14.dp,end=14.dp,bottom=28.dp),
                 horizontalArrangement=Arrangement.spacedBy(10.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
                 items(entries) { item ->
-                    if(resume) ResumeTile(api,item,open)
+                    if(detailed) ResumeTile(api,item,open)
                     else Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.TopCenter) { Poster(api,item,open) }
                 }
                 item(span={ GridItemSpan(maxLineSpan) }) {
                     Column(Modifier.fillMaxWidth().padding(vertical=12.dp),horizontalAlignment=Alignment.CenterHorizontally,
                         verticalArrangement=Arrangement.spacedBy(14.dp)) {
                         when {
-                            loading -> Label("Загружаем…",15,color = mineText)
+                            loading -> Label("Загружаем…",15,color = Palette.muted)
                             failed -> {
-                                Label("Не удалось загрузить список.",15,color = mineText)
+                                Label("Не удалось загрузить список.",15,color = Palette.muted)
                                 MineButton("Повторить") { request++ }
                             }
-                            entries.isEmpty() -> Label(if(resume) "Здесь появятся начатые фильмы и сериалы."
-                                else "Добавляй фильмы и сериалы в «Буду смотреть».",15,color = mineText,lines=3)
+                            entries.isEmpty() -> Label(when {
+                                watched -> "Здесь появятся просмотренные фильмы и сериалы."
+                                resume -> "Здесь появятся начатые фильмы и сериалы."
+                                else -> "Добавляй фильмы и сериалы в «Буду смотреть»."
+                            },15,color = Palette.muted,lines=3)
                             more -> MineButton("Показать ещё") { request++ }
                         }
                     }

@@ -11,7 +11,6 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
-import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -137,7 +136,7 @@ class PanelActivity : ComponentActivity() {
 
     override fun onPause() {
         browser?.onPause()
-        CookieManager.getInstance().flush()
+        flushSessionCookies()
         super.onPause()
     }
 

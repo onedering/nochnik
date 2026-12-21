@@ -12,6 +12,208 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class NativeCatalogTest {
+    @Test fun importCommandsUseOnlyTheSelectedServerAndNeverReplayOrFollowRedirects() = runBlocking {
+        val requests = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val bodies = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val path = "/api/profiles/p-1/imports"
+        server.createContext("/") { exchange ->
+            val method = exchange.requestMethod
+            val route = exchange.requestURI.path
+            requests.add("$method $route")
+            bodies.add(exchange.requestBody.bufferedReader(Charsets.UTF_8).use { it.readText() })
+            val status = when {
+                exchange.requestHeaders.getFirst("Cookie") != "viewer=test" -> 401
+                method == "DELETE" -> 204
+                exchange.requestHeaders.getFirst("Content-Type") != "application/json; charset=utf-8" -> 415
+                route.endsWith("/failed/apply") -> 503
+                route.endsWith("/other/apply") -> {
+                    exchange.responseHeaders.add("Location", "/redirect-target")
+                    307
+                }
+                route.endsWith("/imports") -> 202
+                else -> 200
+            }
+            val response = """{"id":"job"}""".toByteArray()
+            exchange.sendResponseHeaders(status, if (status == 204) -1L else response.size.toLong())
+            if (status != 204) exchange.responseBody.use { it.write(response) }
+            exchange.close()
+        }
+        server.start()
+        try {
+            val base = "http://127.0.0.1:" + server.address.port + "/base"
+            val api = NativeCatalog(base) { "viewer=test" }
+            val preview = JSONObject("""{"files":[{"name":"Оценки.csv","data":"YQ=="}]}""")
+            val apply = JSONObject("""{"conflicts":"keep"}""")
+            assertEquals("job", api.post(path, preview).getString("id"))
+            assertEquals("job", api.post("$path/job/apply", apply).getString("id"))
+            api.delete("$path/job")
+            for ((target, status) in listOf("other" to 307, "failed" to 503)) {
+                val error = runCatching { api.post("$path/$target/apply", apply) }.exceptionOrNull()
+                assertEquals(status, (error as NativeCatalog.Failure).status)
+            }
+            assertEquals(listOf(
+                "POST /base$path", "POST /base$path/job/apply", "DELETE /base$path/job",
+                "POST /base$path/other/apply", "POST /base$path/failed/apply",
+            ), requests.toList())
+            assertEquals(listOf(preview.toString(), apply.toString(), "", apply.toString(), apply.toString()), bodies.toList())
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test fun invalidImportTargetsAndOversizedBodiesNeverReceiveCookies() = runBlocking {
+        val path = "/api/profiles/p/imports"
+        val api = NativeCatalog("https://media.example") { error("Unexpected cookie lookup") }
+        for (invalid in listOf("//other.invalid$path", "/api/profiles/../imports", "/api/profiles/p%2Fx/imports",
+            "$path/job?key=value", "$path#frag", "/api/profiles/p", "$path/../apply", "$path/job/other")) {
+            assertTrue(runCatching { api.post(invalid, JSONObject()) }.exceptionOrNull() is IllegalArgumentException)
+            assertTrue(runCatching { api.delete(invalid) }.exceptionOrNull() is IllegalArgumentException)
+        }
+        val large = JSONObject().put("data", "x".repeat(8 * 1024 * 1024))
+        assertTrue(runCatching { api.post(path, large) }.exceptionOrNull() is IllegalArgumentException)
+        val anonymous = NativeCatalog("https://media.example") { null }
+        val error = runCatching { anonymous.post(path, JSONObject()) }.exceptionOrNull()
+        assertEquals(401, (error as NativeCatalog.Failure).status)
+    }
+
+    private fun profile(id: String = "one", ageLimit: String = "null") = JSONObject(
+        """{"selected":true,"currentId":"$id","items":[{"id":"$id","language":"zh_CN","ageLimit":$ageLimit}]}"""
+    )
+
+    @Test fun homeSharesRetriesAcrossProfileAndRowsButNeverReplaysTheWholePage() = runBlocking {
+        val waits = mutableListOf<Long>()
+        var profiles = 0
+        var rows = 0
+        val api = NativeCatalog("https://media.example", jsonLoader = { url ->
+            when (url.path) {
+                "/api/profiles" -> {
+                    if (++profiles == 1) throw java.net.UnknownHostException()
+                    profile()
+                }
+                "/api/home" -> {
+                    assertEquals(setOf("language=zh-CN", "mode=movies", "personalContinue=1", "expectedProfileId=one"),
+                        url.query.split('&').toSet())
+                    if (++rows == 1) throw NativeCatalog.Failure(503)
+                    // Torsher 1.11 validates the expected ID without echoing it.
+                    JSONObject("""{"rows":[],"hasSources":true,"futureField":42}""")
+                }
+                else -> error(url.path)
+            }
+        })
+        val page = api.home("movies", MineReads { waits.add(it) })
+        assertEquals(2, profiles)
+        assertEquals(listOf(350L, 1100L), waits)
+        assertSame(page, api.home("movies"))
+        assertEquals(2, rows)
+        assertEquals(3, profiles)
+    }
+
+    @Test fun invalidatedHomeNeverRetriesWithTheNextSession() = runBlocking {
+        var requests = 0
+        val api = NativeCatalog("https://media.example", jsonLoader = { url ->
+            if (url.path == "/api/profiles") profile() else {
+                requests++
+                throw NativeCatalog.Failure(502)
+            }
+        })
+        val error = runCatching { api.home("all", MineReads { api.clear() }) }.exceptionOrNull()
+        assertTrue(error is CancellationException)
+        assertEquals(1, requests)
+    }
+
+    @Test fun ageFiltersAndPartialOrIncompatibleHomeResponsesInvalidateTheCache() = runBlocking {
+        var age = "null"
+        var calls = 0
+        val api = NativeCatalog("https://media.example", jsonLoader = { url ->
+            when (url.path) {
+                "/api/profiles" -> profile(ageLimit = age)
+                "/api/home" -> when (++calls) {
+                    1 -> JSONObject("""{"rows":[]}""")
+                    2 -> JSONObject("""{"rows":[],"catalogError":"unavailable"}""")
+                    3 -> JSONObject("""{"shelves":[]}""")
+                    else -> JSONObject("""{"rows":[],"hasSources":false}""")
+                }
+                else -> error(url.path)
+            }
+        })
+        val unrestricted = api.home("all")
+        age = "12"
+        val partial = api.home("all")
+        assertNotSame(unrestricted, partial)
+        assertEquals("unavailable", partial.payload.getString("catalogError"))
+        assertTrue(runCatching { api.home("all") }.exceptionOrNull() is org.json.JSONException)
+        val recovered = api.home("all")
+        assertSame(recovered, api.home("all"))
+        assertEquals(4, calls)
+    }
+
+    @Test fun recheckGridWithoutRereadingCardsOrMixingViewers() = runBlocking {
+        var profiles = 0
+        var id = "one"
+        val reads = mutableListOf<String>()
+        val waits = mutableListOf<Long>()
+        val api = NativeCatalog("https://media.example", jsonLoader = { url ->
+            when (url.path) {
+                "/api/profiles" -> {
+                    if (++profiles == 2) throw java.net.SocketTimeoutException()
+                    profile(id)
+                }
+                "/api/catalog/trending", "/api/catalog/search", "/api/catalog/discover" -> {
+                    reads.add(url.path)
+                    assertTrue("language=zh-CN" in url.query)
+                    if (url.path.endsWith("discover")) {
+                        assertEquals(setOf("language=zh-CN", "page=2", "type=series", "sort=popularity"),
+                            url.query.split('&').toSet())
+                        id = "two"
+                    }
+                    JSONObject("""{"items":[{"id":"a","title":"A","ownRating":7}],"totalPages":2}""")
+                }
+                else -> error(url.path)
+            }
+        })
+        val first = api.grid("", reads = MineReads { waits.add(it) })
+        assertEquals("one", first.viewer.id)
+        assertEquals(listOf(350L), waits)
+        val next = api.grid("A", previous = first.viewer)
+        assertEquals("a", next.items.single().getString("id"))
+        val error = runCatching { api.grid(null, "series", 2, next.viewer) }.exceptionOrNull()
+        assertEquals(409, (error as NativeCatalog.Failure).status)
+        assertEquals(5, profiles)
+        assertEquals(listOf("/api/catalog/trending", "/api/catalog/search", "/api/catalog/discover"), reads)
+    }
+
+    @Test fun guestChecksReuseOnlyTheRouteAndForgetItAtLogout() = runBlocking {
+        var id = "a"
+        var guest = true
+        var checks = 0
+        val api = NativeCatalog("https://media.example", jsonLoader = { url ->
+            when (url.path) {
+                "/api/profiles" -> {
+                    checks++
+                    if (guest) throw NativeCatalog.Failure(401)
+                    profile()
+                }
+                "/api/guests/me" -> {
+                    if (!guest) throw NativeCatalog.Failure(401)
+                    JSONObject("""{"profileId":"$id","profile":{"id":"$id"}}""")
+                }
+                else -> error(url.path)
+            }
+        })
+        assertEquals("a", api.viewer().id)
+        id = "b"
+        assertEquals("b", api.viewer().id)
+        assertEquals(1, checks)
+        guest = false
+        assertFalse(api.viewer().guest)
+        guest = true
+        assertTrue(api.viewer().guest)
+        api.clear()
+        assertTrue(api.viewer().guest)
+        assertEquals(4, checks)
+    }
+
     @Test fun profileAndListShareTwoRetriesAndNeverRetrySessionErrors() = runBlocking {
         val waits = mutableListOf<Long>()
         val reads = MineReads { waits.add(it) }
@@ -92,7 +294,8 @@ class NativeCatalogTest {
             assertEquals(3,requests.count { it.startsWith("/media/api/home?") })
             assertTrue(requests.any { it.contains("language=ru-RU") && it.contains("expectedProfileId=test") })
             val id=api.search("Клан Сопрано").single().getString("id")
-            assertTrue(requests.last().contains("query=Клан Сопрано"))
+            assertTrue(requests.any { it.contains("query=Клан Сопрано") })
+            assertEquals("/media/api/profiles", requests.last())
             val start = requests.size
             val viewer = api.viewer()
             assertEquals("Test",api.title(id, viewer).getString("title"))
@@ -131,6 +334,8 @@ class NativeCatalogTest {
     @Test fun invalidViewerDoesNotReadPersonalData() = runBlocking {
         for ((payload,status) in listOf(
             """{"selected":false}""" to 403,
+            """{"selected":"true","currentId":"a","items":[{"id":"a"}]}""" to 403,
+            """{"selected":true,"currentId":"1","items":[{"id":1}]}""" to 409,
             """{"selected":true,"currentId":"missing","items":[]}""" to 409
         )) {
             val api = NativeCatalog("https://media.example", jsonLoader = { url ->

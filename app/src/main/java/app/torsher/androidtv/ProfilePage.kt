@@ -1,21 +1,34 @@
 package app.torsher.androidtv
 
 import android.content.Context
-import android.graphics.Color
+import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.StateListDrawable
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.widget.Button
+import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.toColorInt
-import androidx.core.view.isNotEmpty
+import androidx.core.view.isVisible
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.findViewTreeLifecycleOwner
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 fun android.app.Activity.immersive() {
@@ -29,71 +42,181 @@ class ProfilePage @JvmOverloads constructor(
     private val select: (TouchAction) -> Unit = {},
     private val connect: (String) -> Unit = {},
 ) : ScrollView(context) {
+    var onThemeChanged: () -> Unit = {}
+    private var statsJob: Job? = null
+    private val ownerControls = mutableListOf<View>()
+    private val guestControls = mutableListOf<View>()
+    var guestMode = false
+        set(value) {
+            if (field != value) {
+                field = value
+                stopStats()
+                bind("{}")
+            }
+            ownerControls.forEach { it.isVisible = !value }
+            guestControls.forEach { it.isVisible = value }
+        }
+
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
     private val onest = androidx.core.content.res.ResourcesCompat.getFont(context, R.font.onest)
-    private val amber = Color.rgb(232, 184, 74)
+
+    // Keep focus, scroll and pending viewer/stat requests when the theme changes.
+    private val colors = mutableListOf<() -> Unit>()
+    private fun <T : View> T.themed(paint: T.() -> Unit): T = apply {
+        colors.add { paint() }
+    }
+
     private fun rounded(color: Int, radius: Int) = GradientDrawable().apply {
         setColor(color)
         cornerRadius = dp(radius).toFloat()
     }
-    private fun label(id: Int, size: Float, color: Int = Color.WHITE) = TextView(context).apply {
+    private fun label(id: Int, size: Float, color: (TouchColors) -> Color = TouchColors::text) = TextView(context).apply {
         setText(id)
         textSize = size
         typeface = onest
-        setTextColor(color)
         gravity = Gravity.CENTER_VERTICAL
-    }
-    private val initial = TextView(context).apply {
-        gravity = Gravity.CENTER
-        setTextColor(Color.WHITE)
-        textSize = 34f
-        typeface = Typeface.create(onest, Typeface.BOLD)
+    }.themed { setTextColor(color(Palette).toArgb()) }
+
+    private val avatar = ImageView(context).apply {
+        setImageResource(R.drawable.nav_profile)
+        setPadding(dp(18), dp(18), dp(18), dp(18))
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+    }.themed {
+        imageTintList = ColorStateList.valueOf(Palette.accent.toArgb())
+        background = rounded(Palette.surface.toArgb(), 50).apply { setStroke(dp(3), Palette.bg.toArgb()) }
+    }
+    private val ring = LinearLayout(context).apply {
+        setPadding(dp(2), dp(2), dp(2), dp(2))
+        addView(avatar, MATCH_PARENT, MATCH_PARENT)
     }
     private val name = label(R.string.nav_viewer, 26f).apply {
         typeface = Typeface.create(onest, Typeface.BOLD)
         maxLines = 2
     }
+    private val guestBadge = label(R.string.guest_badge, 16f, TouchColors::accent).apply {
+        typeface = Typeface.create(onest, Typeface.BOLD)
+    }
 
+    private class Stat(val card: LinearLayout, val title: Int, val total: TextView) {
+        fun update(count: Long?) {
+            val label = card.context.getString(title)
+            total.text = count?.toString() ?: card.context.getString(R.string.stats_missing)
+            card.contentDescription = if (count == null) label else card.context.getString(R.string.stats_value, label, total.text)
+        }
+    }
+
+    private fun stat(title: Int, action: TouchAction): Stat {
+        val total = label(R.string.stats_missing, 23f).apply {
+            typeface = Typeface.create(onest, Typeface.BOLD)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        val card = object : LinearLayout(context) {
+            override fun getAccessibilityClassName(): CharSequence = Button::class.java.name
+        }.apply {
+            orientation = LinearLayout.VERTICAL
+            isFocusable = true
+            setPadding(dp(14), dp(10), dp(14), dp(12))
+            minimumHeight = dp(80)
+            contentDescription = context.getString(title)
+            addView(LinearLayout(context).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                addView(total, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+                addView(chevron(TouchColors::accent))
+            }, MATCH_PARENT, WRAP_CONTENT)
+            addView(label(title, 14f, TouchColors::muted).apply {
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            })
+            pressFeedback(scale = .965f)
+            setOnClickListener { if (!guestMode) select(action) }
+        }.themed { background = rounded(Palette.surface.toArgb(), 16) }
+        return Stat(card, title, total)
+    }
+
+    private fun chevron(tint: (TouchColors) -> Color) = TextView(context).apply {
+        text = "›"
+        textSize = 22f
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+    }.themed { setTextColor(tint(Palette).toArgb()) }
+
+    private val watched = stat(R.string.stats_watched, TouchAction.Watched)
+    private val watchlist = stat(R.string.stats_watchlist, TouchAction.Mine)
+    private val runtime = TextView(context).apply {
+        typeface = onest
+        textSize = 13f
+        minLines = 1
+        setPadding(0, dp(6), 0, 0)
+    }.themed { setTextColor(Palette.muted.toArgb()) }
     private val metrics = LinearLayout(context).apply {
-        visibility = View.GONE
+        ownerControls.add(this)
+        orientation = LinearLayout.VERTICAL
         setPadding(0, dp(12), 0, 0)
+        addView(LinearLayout(context).apply {
+            minimumHeight = dp(84)
+            addView(watched.card, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
+            addView(View(context), dp(10), 1)
+            addView(watchlist.card, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
+        }, MATCH_PARENT, WRAP_CONTENT)
+        addView(runtime)
+    }
+
+    private fun stopStats() {
+        statsJob?.cancel()
+        statsJob = null
+        bindStats(ProfileStats())
+    }
+
+    override fun onDetachedFromWindow() {
+        stopStats()
+        super.onDetachedFromWindow()
     }
 
     fun bindStats(json: String) {
-        metrics.removeAllViews()
-        metrics.visibility = View.GONE
-        val data = runCatching { JSONObject(json) }.getOrNull() ?: return
-        fun metric(title: Int, value: String) {
-            val column = LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(0, 0, dp(6), 0)
-                addView(TextView(context).apply {
-                    typeface = Typeface.create(onest, Typeface.BOLD)
-                    textSize = 21f
-                    setTextColor(Color.WHITE)
-                    text = value
-                })
-                addView(label(title, 13f, Color.rgb(174, 182, 198)))
-            }
-            metrics.addView(column, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        }
-        val watched = data.optInt("watched", -1)
-        if (watched >= 0) metric(R.string.stats_watched, watched.toString())
-        val minutes = data.optInt("minutes", -1)
-        val watchlist = data.optInt("watchlist", -1)
-        if (minutes > 0) {
+        if (guestMode) return
+        val data = runCatching { JSONObject(json) }.getOrNull()
+        bindStats(ProfileStats.counts(data).copy(
+            minutes = data?.optLong("minutes", 0) ?: 0,
+            partial = data?.optBoolean("partial") == true,
+        ))
+    }
+
+    private fun bindStats(data: ProfileStats) {
+        watched.update(data.watched)
+        watchlist.update(data.watchlist)
+        val minutes = data.minutes
+        runtime.text = if (minutes > 0) {
             val time = if (minutes >= 60) context.getString(R.string.stats_hours, minutes / 60, minutes % 60)
                 else context.getString(R.string.stats_minutes, minutes)
-            metric(if (data.optBoolean("partial")) R.string.stats_partial else R.string.stats_runtime, time)
-        } else if (watchlist >= 0) {
-            metric(R.string.stats_watchlist, watchlist.toString())
+            val title = if (data.partial) R.string.stats_partial else R.string.stats_runtime
+            context.getString(R.string.stats_value, context.getString(title), time)
+        } else ""
+    }
+
+    fun refreshStats(api: NativeCatalog) {
+        statsJob?.cancel()
+        statsJob = null
+        loadStats(api)
+    }
+
+    fun loadStats(api: NativeCatalog) {
+        if (guestMode || !isAttachedToWindow || statsJob != null) return
+        statsJob = findViewTreeLifecycleOwner()?.lifecycleScope?.launch {
+            try {
+                api.profileStats { stats ->
+                    if (isActive && isAttachedToWindow && !guestMode) bindStats(stats)
+                }
+            } catch (e: CancellationException) {
+                // A catalog reset can invalidate counts while the page itself is still active.
+                if (isActive) bindStats(ProfileStats())
+                throw e
+            } catch (_: Exception) {
+                if (isActive) bindStats(ProfileStats())
+            }
         }
-        if (metrics.isNotEmpty()) metrics.visibility = View.VISIBLE
     }
 
     // evaluateJavascript cannot await a Promise. Only read results for this page instance.
     fun loadStats(web: android.webkit.WebView) {
+        if (guestMode) return
         val token = java.util.UUID.randomUUID().toString()
         val script = """
             (() => {
@@ -109,7 +232,7 @@ class ProfilePage @JvmOverloads constructor(
             })()
         """.trimIndent()
         fun read(remaining: Int) {
-            if (!isAttachedToWindow || !web.isAttachedToWindow) return
+            if (guestMode || !isAttachedToWindow || !web.isAttachedToWindow) return
             web.evaluateJavascript(script) { result ->
                 if (isAttachedToWindow) {
                     if (result != null && result != "null") bindStats(result)
@@ -122,15 +245,64 @@ class ProfilePage @JvmOverloads constructor(
 
     fun bind(value: String) {
         val viewer = runCatching { JSONObject(value) }.getOrNull()
-        val title = viewer?.optString("name")?.trim().orEmpty().ifEmpty { context.getString(R.string.nav_viewer) }
+        val fallback = context.getString(if (guestMode) R.string.guest_badge else R.string.nav_viewer)
+        val title = viewer?.takeUnless { it.isNull("name") }?.optString("name")?.trim().orEmpty()
+            .ifEmpty { fallback }
         name.text = title
-        initial.text = title.substring(0, title.offsetByCodePoints(0, 1)).uppercase()
-        val color = runCatching { viewer?.optString("color").orEmpty().toColorInt() }.getOrDefault(Color.rgb(85, 56, 149))
-        initial.background = rounded(color, 50).apply { setStroke(dp(4), Color.BLACK) }
+        guestBadge.isVisible = guestMode && title != fallback
+        val color = runCatching { viewer?.optString("color").orEmpty().toColorInt() }.getOrDefault(0xFFB97416.toInt())
+        ring.background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+            intArrayOf(Palette.accentFill.toArgb(), color)).apply { shape = GradientDrawable.OVAL }
+    }
+
+    private fun themeSelector() = RadioGroup(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        setPadding(dp(4), dp(4), dp(4), dp(4))
+        this.themed { background = rounded(Palette.surface.toArgb(), 24) }
+        fun option(title: Int): Int {
+            val button = RadioButton(context).apply {
+                id = View.generateViewId()
+                setText(title)
+                typeface = onest
+                textSize = 16f
+                minimumHeight = dp(48)
+                gravity = Gravity.CENTER
+                setPadding(dp(6), dp(8), dp(6), dp(8))
+                pressFeedback(scale = .97f, radius = 20)
+            }.themed {
+                val ink = (if (isChecked) Palette.accentInk else Palette.text).toArgb()
+                setTextColor(ink)
+                buttonTintList = ColorStateList.valueOf(ink)
+                val fill = (if (isChecked) Palette.accentFill else Color.Transparent).toArgb()
+                background = StateListDrawable().apply {
+                    addState(intArrayOf(android.R.attr.state_focused), rounded(fill, 20).apply {
+                        setStroke(dp(2), ink)
+                    })
+                    addState(intArrayOf(), rounded(fill, 20))
+                }
+            }
+            addView(button, RadioGroup.LayoutParams(0, WRAP_CONTENT, 1f))
+            return button.id
+        }
+        val dark = option(R.string.theme_dark)
+        val light = option(R.string.theme_light)
+        check(if (TouchTheme.isLight) light else dark)
+        setOnCheckedChangeListener { _, id ->
+            val selectedLight = id == light
+            if (selectedLight == TouchTheme.isLight) return@setOnCheckedChangeListener
+            TouchTheme.setLight(context, selectedLight)
+            applyColors()
+            onThemeChanged()
+        }
+    }
+
+    private fun applyColors() {
+        setBackgroundColor(Palette.bg.toArgb())
+        colors.forEach { it() }
     }
 
     init {
-        setBackgroundColor(Color.BLACK)
+        isVerticalScrollBarEnabled = false
         isFillViewport = true
         val page = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -144,47 +316,48 @@ class ProfilePage @JvmOverloads constructor(
             setPadding(0, 0, 0, dp(24))
         })
         val head = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
-        val ring = LinearLayout(context).apply {
-            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                intArrayOf(0xFFE8B84A.toInt(), 0xFFE44890.toInt(), 0xFF775CFF.toInt())).apply {
-                shape = GradientDrawable.OVAL
-            }
-            setPadding(dp(3), dp(3), dp(3), dp(3))
-            addView(initial, MATCH_PARENT, MATCH_PARENT)
-        }
-        head.addView(ring, dp(88), dp(88))
+        head.addView(ring, dp(80), dp(80))
         head.addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
         head.addView(label(R.string.nav_switch, 13f).apply {
+            ownerControls.add(this)
             setPadding(dp(14), 0, dp(14), 0)
-            background = rounded(0xFF161A22.toInt(), 24)
-            setOnClickListener { select(TouchAction.Profiles) }
+            setOnClickListener { if (!guestMode) select(TouchAction.Profiles) }
+            pressFeedback(scale = .97f, radius = 24)
             gravity = Gravity.CENTER
             isFocusable = true
-        }, WRAP_CONTENT, dp(48))
+        }.themed { background = rounded(Palette.surface.toArgb(), 24) }, WRAP_CONTENT, dp(48))
+        head.addView(guestBadge, WRAP_CONTENT, dp(48))
         page.addView(head, MATCH_PARENT, WRAP_CONTENT)
         name.setPadding(0, dp(12), 0, dp(3))
         page.addView(name)
         page.addView(metrics)
         bind("{}")
-        fun group(title: Int, vararg actions: TouchAction) {
-            page.addView(label(title, 17f, amber).apply {
+        fun heading(title: Int) {
+            page.addView(label(title, 17f, TouchColors::accent).apply {
                 typeface = Typeface.create(onest, Typeface.BOLD)
-                setPadding(0, dp(22), 0, dp(10))
+                setPadding(0, dp(if (title == R.string.touch_theme) 8 else 22), 0, dp(10))
             })
-            val rows = LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                background = rounded(0xFF11141B.toInt(), 18)
-            }
+        }
+        heading(R.string.touch_theme)
+        page.addView(themeSelector(), MATCH_PARENT, WRAP_CONTENT)
+        fun group(title: Int, vararg actions: TouchAction) {
+            heading(title)
+            val rows = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+                .themed { background = rounded(Palette.surface.toArgb(), 18) }
             if (title == R.string.touch_servers) {
                 val store = ServerStore(context)
                 for (address in store.servers()) {
                     val current = address == store.load()
-                    rows.addView(label(R.string.touch_servers, 15f, if (current) amber else Color.WHITE).apply {
+                    val tint = if (current) TouchColors::accent else TouchColors::text
+                    rows.addView(label(R.string.touch_servers, 15f, tint).apply {
                         val display = displayAddress(address)
                         text = if (current) context.getString(R.string.touch_current_server, display) else display
                         setPadding(dp(16), dp(12), dp(16), dp(12))
                         minimumHeight = dp(52)
-                        if (!current) setOnClickListener { connect(address) }
+                        if (!current) {
+                            pressFeedback()
+                            setOnClickListener { connect(address) }
+                        }
                     }, MATCH_PARENT, WRAP_CONTENT)
                 }
             }
@@ -199,21 +372,34 @@ class ProfilePage @JvmOverloads constructor(
                         val icon = when (action) {
                             TouchAction.Mine -> R.drawable.nav_mine
                             TouchAction.Library -> R.drawable.nav_library
+                            TouchAction.Movies -> R.drawable.nav_movies
+                            TouchAction.Series -> R.drawable.nav_series
+                            TouchAction.Catalog -> R.drawable.nav_catalog
+                            TouchAction.Videos -> R.drawable.nav_videos
+                            TouchAction.Settings -> R.drawable.nav_settings
+                            TouchAction.Panel -> R.drawable.nav_panel
+                            TouchAction.Stock -> R.drawable.nav_home
+                            TouchAction.Trailers -> R.drawable.nav_player
+                            TouchAction.ImportRatings -> R.drawable.nav_mine
+                            TouchAction.GuestDevices -> R.drawable.nav_devices
+                            TouchAction.Server -> R.drawable.nav_server
                             else -> 0
                         }
                         if (icon != 0) {
                             setCompoundDrawablesRelativeWithIntrinsicBounds(icon, 0, 0, 0)
-                            compoundDrawablePadding = dp(10)
+                            compoundDrawablePadding = dp(14)
+                            this.themed { compoundDrawableTintList = ColorStateList.valueOf(Palette.muted.toArgb()) }
                         }
                     }
                     addView(titleView, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-                    addView(TextView(context).apply {
-                        text = "›"
-                        textSize = 22f
-                        setTextColor(Color.LTGRAY)
-                        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                    })
-                    setOnClickListener { select(action) }
+                    addView(chevron(TouchColors::muted))
+                    pressFeedback()
+                    setOnClickListener { if (isVisible) select(action) }
+                }
+                when (action) {
+                    TouchAction.Panel, TouchAction.Settings, TouchAction.ImportRatings -> ownerControls.add(row)
+                    TouchAction.GuestDevices -> guestControls.add(row)
+                    else -> Unit
                 }
                 rows.addView(row, MATCH_PARENT, WRAP_CONTENT)
             }
@@ -221,12 +407,16 @@ class ProfilePage @JvmOverloads constructor(
         }
         group(R.string.nav_media, TouchAction.Mine, TouchAction.Library, TouchAction.Movies,
             TouchAction.Series, TouchAction.Catalog, TouchAction.Videos)
-        group(R.string.nav_manage, TouchAction.Settings, TouchAction.Panel)
+        group(R.string.nav_manage, TouchAction.Settings, TouchAction.Panel, TouchAction.GuestDevices,
+            TouchAction.Stock, TouchAction.Trailers, TouchAction.ImportRatings)
         group(R.string.touch_servers, TouchAction.Server)
-        page.addView(label(R.string.touch_about, 15f, Color.LTGRAY).apply {
+        page.addView(label(R.string.touch_about, 15f, TouchColors::muted).apply {
             gravity = Gravity.CENTER
             isFocusable = true
+            pressFeedback()
             setOnClickListener { select(TouchAction.About) }
         }, MATCH_PARENT, dp(64))
+        guestMode = false
+        applyColors()
     }
 }

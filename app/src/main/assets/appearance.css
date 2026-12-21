@@ -1,0 +1,77 @@
+/* Use the TV client's own palette during playback, including transparent native
+   video. Keep gold button fills and use TouchDesign's darker amber for text. */
+html.tt-light:not(.native-video):not(:has(.player, .saver, .resolve)) {
+  color-scheme: light;
+  --color-bg: #fff;
+  --color-surface: #f3f4f7;
+  --color-surface-raised: #e9edf3;
+  --color-surface-raised-2: #dde3ea;
+  --color-text: #161a22;
+  --color-text-muted: #515b6c;
+  --color-text-dim: #566071;
+  --color-focus: var(--color-text);
+  --color-accent-ink: #231800;
+  --color-glass: #161a221a;
+  --color-line: #161a222b;
+  --color-ok: #156841;
+  --color-info: #2758a5;
+  --color-warn: #914400;
+  --color-bad: #ab2222;
+  --tt-amber: #805500;
+
+  /* Artwork badges sit on dark backgrounds in both modes. */
+  & :is(.poster-rating, .follow-badge, .download-badge, .release-card__facts,
+         .schedule-card__library, .episode-card__library, .calendar__day--active strong) {
+    --color-text: #f2f4f8;
+    --color-text-muted: #d3dae6;
+    --color-warn: #ffb35c;
+    --color-ok: #6fd39a;
+  }
+  & .release-card__facts { color: var(--color-text) }
+
+  /* Keep the artwork visible above the heading. Short landscape windows place
+     the heading closer to the top of the same image. */
+  & #app :is(.title__shade, .backdrop__scrim--bottom) {
+    background: linear-gradient(0deg, #fff 5%, #fffffff5 43%, #ffffffd9 61%, #fff0 98%);
+  }
+  @media (max-height: 520px), (min-width: 1367px) and (orientation: landscape) {
+    & #app :is(.title__shade, .backdrop__scrim--bottom) {
+      background: linear-gradient(0deg, #fff 10%, #ffffffed 78%, #fff5);
+    }
+  }
+  & #app :is(.sources__shade, .files__shade, .stage__shade) { background: #fffffff2 }
+  & #app :is(.recommendations__shade, .backdrop__scrim--left, .rail__scrim) {
+    background: linear-gradient(90deg, #fff, #ffffffed 57%, #fff1);
+  }
+  & #app :is(.title__logo, .hero__logo) { filter: drop-shadow(0 1px 3px #161a2280) }
+  & #app .screen-back:not(:focus) { background: #fffffff2 }
+  & #app .screen-back:focus { background: var(--color-focus) }
+
+  & :is(.tt-picker, .tt-tabs) {
+    background: var(--color-bg);
+    color: var(--color-text);
+    color-scheme: light;
+  }
+  & #app :is(.hero__overview, .facts__label),
+  & :is(.tt-label, .tt-message:not(:empty), .tt-copy p, .tt-tabs a, .tt-muted) { color: var(--color-text-muted) }
+  & .tt-tabs a[aria-current],
+  & .tt-picker :is(.tt-shelf, .tt-film),
+  & #app .search .search-field .field { color: var(--color-text) }
+  & .tt-shelf .tt-cover { background: var(--color-surface-raised) }
+  & .tt-select { border-color: var(--color-line); color: var(--color-text) }
+  & #app .mine__section:not(.mine__section--selected, [aria-pressed=true]) { color: var(--color-text-muted) }
+  & #app .chip--selected:not(:focus) { background: var(--color-surface-raised-2) }
+
+  & #app .options .options__panel { background: var(--color-surface); border-color: var(--color-line) }
+  & #app .options__list { border-color: var(--color-line) }
+  & #app .tt-close { color: var(--color-text); background: var(--color-surface-raised) }
+  & #app .options__row:focus { color: var(--color-text); background: var(--color-glass) }
+  & #app .source__badge--resolution { background: var(--color-glass) }
+  & #app .source:focus .source__tag { color: var(--color-accent) }
+  & #app .source:focus .source__loading { background: linear-gradient(90deg, transparent, var(--color-focus) 30%) }
+  & #app :is(.connect__address, .connect__brand, .tt-mark, .options__row[aria-pressed=true],
+               .source:not(:focus) .source__tag, .mine-undo button, .metric:not(:focus) strong,
+               .all-diary:not(:focus) strong, .chip--random:not(:focus), .calendar__number--today,
+               .recommendations__hero-copy strong),
+  & :is(.tt-reset, .tt-meta, .tt-year) { color: var(--tt-amber) }
+}

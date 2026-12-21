@@ -142,6 +142,67 @@ class NativeUiTest {
         }
     }
 
+    @Test fun partialCatalogKeepsPersonalRowsAndRetryCachesTheHeroWithThePage() {
+        val details = AtomicInteger()
+        val api = NativeCatalog("https://example.invalid", jsonLoader = { url ->
+            when (url.path) {
+                "/api/profiles" -> JSONObject("""{"selected":true,"currentId":"one","items":[{"id":"one"}]}""")
+                "/api/home" -> when {
+                    "mode=movies" in url.query -> JSONObject(
+                        """{"rows":[{"kind":"continue","name":"Movies","items":[{"id":"2","title":"B"}]}]}"""
+                    )
+                    loads.incrementAndGet() == 1 -> JSONObject(
+                        """{"catalogError":"unavailable","rows":[{"kind":"continue","name":"Personal",
+                           "items":[{"id":"3","title":"C"}]}]}"""
+                    )
+                    else -> JSONObject(
+                        """{"rows":[{"kind":"posters","name":"Popular","items":[{"id":"1","title":"A"}]}]}"""
+                    )
+                }
+                "/api/catalog/titles/1" -> {
+                    details.incrementAndGet()
+                    JSONObject("""{"overview":"Description"}""")
+                }
+                else -> error(url.path)
+            }
+        })
+        compose.setContent { NativeHome(api, mode.value, { mode.value = it }, {}) {} }
+        awaitText("Personal")
+        awaitText("Каталог временно недоступен")
+        compose.onNodeWithText("Повторить").performClick()
+        awaitText("Description")
+        tab("Фильмы").performClick()
+        awaitText("Movies")
+        tab("Главное").performClick()
+        awaitText("Description")
+        assertEquals(2, loads.get())
+        assertEquals(1, details.get())
+    }
+
+    @Test fun catalogPageAfterProfileChangeHidesOldRatingsAndRestartsAtPageOne() {
+        val api = NativeCatalog("https://example.invalid", jsonLoader = { url ->
+            when (url.path) {
+                "/api/profiles" -> JSONObject(
+                    """{"selected":true,"currentId":"$profile","items":[{"id":"$profile"}]}"""
+                )
+                "/api/catalog/discover" -> {
+                    val second = "page=2" in url.query
+                    if (second) profile = "two"
+                    items(if (second) "Mixed" else "First $profile").put("totalPages", 2)
+                }
+                else -> error(url.path)
+            }
+        })
+        compose.setContent { NativeHome(api, "catalog", {}, {}) {} }
+        awaitText("First one")
+        compose.onNodeWithText("Показать ещё").performClick()
+        awaitText("Повторить")
+        compose.onNodeWithText("First one").assertDoesNotExist()
+        compose.onNodeWithText("Mixed").assertDoesNotExist()
+        compose.onNodeWithText("Повторить").performClick()
+        awaitText("First two")
+    }
+
     @Config(qualifiers = "w412dp-h915dp-port")
     @Test fun searchWaitsForTapAndClearsFocusOnSubmit() {
         // Android restores focus to the first field in hardware keyboard mode.
@@ -163,7 +224,7 @@ class NativeUiTest {
     }
 
     @Config(qualifiers = "w800dp-h1280dp-port")
-    @Test fun hiddenScreenWaitsForLoginAndRefreshesOnlyAfterPlayback() {
+    @Test fun hiddenScreenWaitsForLoginAndRefreshesOnceAfterChanges() {
         lateinit var pages: NativeScreens
         compose.runOnIdle {
             pages = NativeScreens(compose.activity, api, {}, {})
@@ -180,7 +241,8 @@ class NativeUiTest {
         compose.waitForIdle()
         assertEquals(1, loads.get())
         compose.runOnIdle {
-            pages.onPlaybackEnded()
+            pages.refreshOnReturn()
+            pages.refreshOnReturn()
             pages.activate(null)
         }
         compose.waitForIdle()

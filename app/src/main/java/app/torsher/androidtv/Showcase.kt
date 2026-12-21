@@ -1,9 +1,10 @@
 package app.torsher.androidtv
 
 import androidx.core.net.toUri
+import androidx.compose.ui.graphics.toArgb
 
 import android.annotation.SuppressLint
-import android.content.Context
+import androidx.activity.ComponentActivity
 import android.graphics.Color
 import android.net.Uri
 import android.view.KeyEvent
@@ -24,11 +25,12 @@ import org.json.JSONObject
  */
 @SuppressLint("SetJavaScriptEnabled")
 class Showcase(
-    context: Context,
+    context: ComponentActivity,
     private val base: String,
     version: String,
     deviceProfile: JSONObject,
     private val events: Events,
+    private val tv: Boolean = false,
 ) {
     interface Events {
         fun onMessage(message: ShowcaseMessage)
@@ -46,11 +48,22 @@ class Showcase(
     }
 
     val view = WebView(context)
+    private val trailers = TrailerLaunch(context)
+
+    fun openTrailer(): Boolean {
+        val uri = view.url?.toUri() ?: return false
+        if (!view.isShown || !isServerPage(uri) || inPanel) return false
+        val title = trailerRoute(uri.encodedFragment) ?: return false
+        trailers.open(title) { view.isShown && view.url == uri.toString() }
+        return true
+    }
 
     private fun asset(name: String) = view.context.assets.open(name).bufferedReader().use { it.readText() }
-    private val touchScript = listOf("touch.js", "discover.js", "navigation.js", "shelf.js", "covers.js", "stats.js", "recovery.js", "player.js", "sheet.js")
+    private val touchScript = if (tv) asset("recovery.js") else listOf("touch.js", "discover.js", "navigation.js", "shelf.js", "covers.js", "stats.js", "recovery.js", "player.js", "sheet.js")
         .joinToString("\n") { asset(it) }
-        .replace("\"/*MOBILE_CSS*/\"", JSONObject.quote(asset("mobile.css") + "\n" + asset("pixel.css")))
+        .replace("\"/*MOBILE_CSS*/\"", JSONObject.quote(
+            listOf("mobile.css", "pixel.css", "appearance.css").joinToString("\n", transform = ::asset)
+        ))
     private val origin = originOf(base)
     private var reply: JavaScriptReplyProxy? = null
 
@@ -63,10 +76,13 @@ class Showcase(
             allowContentAccess = false
             domStorageEnabled = true
             cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
+            // Compose will render Home. Its hidden TV counterpart must not queue the
+            // same posters ahead of the router's profile check on slow connections.
+            blockNetworkImage = !tv
             // Плеер стартует сам после выбора файла, без отдельного жеста
             mediaPlaybackRequiresUserGesture = false
         }
-        view.setBackgroundColor(context.getColor(R.color.background))
+        view.setBackgroundColor(Palette.bg.toArgb())
         view.isFocusable = true
         view.isFocusableInTouchMode = true
         view.webViewClient = Client()
@@ -84,7 +100,7 @@ class Showcase(
 
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             WebViewCompat.addDocumentStartJavaScript(view, documentStartScript(version, deviceProfile), setOf(origin))
-            WebViewCompat.addDocumentStartJavaScript(view, asset("covers.js"), setOf(origin))
+            if (!tv) WebViewCompat.addDocumentStartJavaScript(view, asset("covers.js"), setOf(origin))
             WebViewCompat.addDocumentStartJavaScript(view, asset("recovery.js"), setOf(origin))
         }
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
@@ -100,7 +116,11 @@ class Showcase(
 
     fun load() {
         view.post { view.requestFocus() }
-        view.loadUrl(showcaseUrl(base))
+        view.loadUrl(showcaseUrl(base, tv))
+    }
+
+    fun deferImages(defer: Boolean) {
+        if (view.settings.blockNetworkImage != defer) view.settings.blockNetworkImage = defer
     }
 
     /** Подключила ли текущая страница мост: клавиши уходят ей событиями */
@@ -120,7 +140,19 @@ class Showcase(
 
     /** Под нативным видео WebView прозрачный: кадр виден сквозь страницу */
     fun setTransparent(transparent: Boolean) {
-        view.setBackgroundColor(if (transparent) Color.TRANSPARENT else view.context.getColor(R.color.background))
+        view.setBackgroundColor(if (transparent) Color.TRANSPARENT else Palette.bg.toArgb())
+    }
+
+    val inPanel get() = view.url?.let { allowsPanelUrl(base, it) } == true
+
+    private val themeScript get() =
+        "document.documentElement.classList.toggle('tt-light', ${TouchTheme.isLight});"
+
+    fun applyTheme(playing: Boolean) {
+        setTransparent(playing)
+        if (view.url?.toUri()?.let(::isServerPage) == true && !inPanel) {
+            view.evaluateJavascript(themeScript, null)
+        }
     }
 
     /**
@@ -136,19 +168,37 @@ class Showcase(
         return false
     }
 
-    fun pause() = view.onPause()
+    fun pause() {
+        trailers.cancel()
+        view.onPause()
+    }
 
     fun resume() {
         view.onResume()
+        if (view.isShown && view.isAttachedToWindow) {
+            view.postInvalidateOnAnimation()
+            view.postVisualStateCallback(0L, object : WebView.VisualStateCallback() {
+                override fun onComplete(requestId: Long) {
+                    if (view.isShown && view.isAttachedToWindow) view.invalidate()
+                }
+            })
+        }
         view.evaluateJavascript("window.touchResume && window.touchResume()", null)
     }
 
-    fun destroy() = view.destroy()
+    fun destroy() {
+        trailers.cancel()
+        view.destroy()
+    }
 
     private fun isServerPage(url: Uri) = runCatching { originOf(url.toString()) == origin }.getOrDefault(false)
 
     private inner class Client : WebViewClient() {
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+            if (request.url.toString() == TRAILER_LINK) {
+                if (request.isForMainFrame && request.hasGesture()) openTrailer()
+                return true
+            }
             // Браузера на ТВ нет: чужие страницы не открываем вовсе
             return !isServerPage(request.url)
         }
@@ -167,8 +217,17 @@ class Showcase(
             // Клавиши пульта получает только WebView в фокусе: до прикрепления к
             // окну requestFocus не срабатывает, поэтому просим его после загрузки
             if (!view.hasFocus()) view.requestFocus()
-            if (isServerPage(url.toUri())) view.evaluateJavascript(touchScript + "\n!!(window.touchNavigate && window.touchPick)") { ready ->
+            if (!isServerPage(url.toUri()) || allowsPanelUrl(base, url)) {
+                deferImages(false)
+                return
+            }
+            if (tv) {
+                view.evaluateJavascript(touchScript, null)
+                return
+            }
+            view.evaluateJavascript(touchScript + "\n;" + themeScript + "\n!!(window.touchNavigate && window.touchPick)") { ready ->
                 if (ready == "true") events.onTouchReady(this@Showcase)
+                else deferImages(false)
             }
         }
 

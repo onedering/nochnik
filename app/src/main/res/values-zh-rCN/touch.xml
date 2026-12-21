@@ -1,4 +1,12 @@
 <resources>
+  <string name="touch_trailers">预告片 · TMDB</string>
+  <string name="import_ratings">导入 Kinopoisk 评分</string>
+  <string name="title_retry">无法加载详情，请重新打开。</string>
+  <string name="touch_theme">主题</string>
+  <string name="theme_dark">深色</string>
+  <string name="theme_light">浅色</string>
+  <string name="guest_badge">访客</string>
+  <string name="guest_devices">访客设备</string>
   <string name="touch_close_panel">返回目录</string>
   <string name="touch_reload">刷新</string>
   <string name="touch_menu">播放器菜单</string>
@@ -37,4 +45,5 @@
   <string name="check_address">正在检查…</string>
   <string name="touch_pip">画中画</string>
   <string name="pip_denied">请在安卓设置中允许画中画</string>
+  <string name="stock_showcase">服务器原生界面</string>
 </resources>

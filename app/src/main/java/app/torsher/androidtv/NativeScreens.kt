@@ -27,7 +27,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
 @Composable
-fun Label(text: String, size: Int, modifier: Modifier = Modifier, color: Color = Color.White,
+fun Label(text: String, size: Int, modifier: Modifier = Modifier, color: Color = Palette.text,
           bold: Boolean = false, lines: Int = 2) {
     BasicText(text, modifier, style=TextStyle(color=color, fontSize=size.sp,
         lineHeight=(size*1.28f).sp, fontFamily=Onest,
@@ -68,11 +68,11 @@ internal class NativeScreens(activity:android.content.Context, val api:NativeCat
     private var generation by mutableIntStateOf(0)
     private var active by mutableStateOf(false)
     private var refresh by mutableIntStateOf(0)
-    private var played = false
+    private var refreshPending = false
     val route get() = when(mode) {
         "all" -> "/"
         "library" -> "/library"
-        "watchlist","continue" -> "/mine?section=$mode"
+        "watchlist","watched","continue" -> "/mine?section=$mode"
         else -> "/$mode"
     }
     val view = ComposeView(activity).apply {
@@ -82,19 +82,19 @@ internal class NativeScreens(activity:android.content.Context, val api:NativeCat
             if (!active) return@setContent
             key(generation) {
                 val holder = rememberSaveableStateHolder()
-                Box(Modifier.fillMaxSize().background(Color.Black)) {
+                Box(Modifier.fillMaxSize().background(Palette.bg)) {
                     Box(Modifier.fillMaxSize().enterContent(mode)) {
                       holder.SaveableStateProvider(mode) {
-                        if (mode=="watchlist" || mode=="continue") key(refresh) {
+                        if (mode=="watchlist" || mode=="watched" || mode=="continue") key(refresh) {
                             NativeMine(api,mode,::open) { toWeb(route) }
                         }
-                        else if (mode=="discover") NativeDiscover(api,::open) { toWeb("/discover") }
+                        else if (mode=="discover") key(refresh) { NativeDiscover(api,::open) { toWeb("/discover") } }
                         else NativeHome(api, mode, ::select, ::open, refresh) { toWeb(route) }
                       }
                     }
                     val id = stack.lastOrNull()
                     if(id!=null) {
-                        Box(Modifier.matchParentSize().enterContent(id).background(Color.Black).clickable(
+                        Box(Modifier.matchParentSize().enterContent(id).background(Palette.bg).clickable(
                             indication=null,interactionSource=remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                         ) { }) {
                             key(id) {
@@ -110,20 +110,20 @@ internal class NativeScreens(activity:android.content.Context, val api:NativeCat
     }
     fun activate(next: String?, fromProfile: Boolean = false) {
         if (next != null) navigate(next, fromProfile)
-        if (played) {
+        if (refreshPending) {
             api.invalidateRows()
             refresh++
-            played = false
+            refreshPending = false
         }
         active = true
     }
 
-    fun onPlaybackEnded() { played = true }
+    fun refreshOnReturn() { refreshPending = true }
 
     fun clear() {
         history.clear()
         active = false
-        played = false
+        refreshPending = false
         api.clear()
         generation++
         stack = emptyList()

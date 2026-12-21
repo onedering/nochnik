@@ -23,11 +23,20 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
-// Only rewrite public sizes supported by Torsher's /api/img route. Never alter signed URLs.
-private val thumbnail = Regex("""^(/api/img/)(w342|w780|w1280)(/[\w-]+\.(?:jpg|jpeg|webp|png))$""")
+private const val IMPORT_PATH = "/api/profiles/[A-Za-z0-9_-]{1,100}/imports"
+private const val IMPORT_JOB = "$IMPORT_PATH/[A-Za-z0-9_-]{1,100}"
+private const val MAX_IMPORT_JSON = 8 * 1024 * 1024
+
+// Match Torsher's anonymous image route on the original path, before URL normalization.
+private val publicArtwork = Regex("""/api/img/(w185|w300|w342|w500|w780|w1280|original)/([A-Za-z0-9_-]+\.(?:jpg|jpeg|webp|png))""")
 internal fun previewPath(path: String): String? {
-    val (_, size, file) = thumbnail.matchEntire(path)?.destructured ?: return null
-    return "/api/img/" + (if (size == "w342") "w185" else "w300") + file
+    val (size, file) = publicArtwork.matchEntire(path)?.destructured ?: return null
+    val preview = when (size) {
+        "w342" -> "w185"
+        "w780", "w1280" -> "w300"
+        else -> return null
+    }
+    return "/api/img/$preview/$file"
 }
 
 /** One instance per normalized Torsher server. The WebView owns login and session renewal. */
@@ -46,22 +55,49 @@ class NativeCatalog internal constructor(
         require(it.rawUserInfo == null && it.rawQuery == null && it.rawFragment == null)
     }
     private val epoch = AtomicLong()
+    @Volatile private var guestRoute = false
     private val imageSlots = Semaphore(3)
     // Same URL waits for the first decoder. A fixed number of locks bounds memory.
     private val imageLocks = Array(32) { Mutex() }
     private val artwork = object : LruCache<String, Bitmap>(16 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
     }
-    internal data class Viewer(val id: String, val language: String, val epoch: Long)
-    internal data class Home(val viewer: Viewer, val payload: JSONObject)
+    internal data class Viewer(
+        val id: String, val language: String, val epoch: Long, val guest: Boolean = false,
+        val ageLimit: Int? = null, val name: String = "",
+    )
+    internal class Home(val viewer: Viewer, val payload: JSONObject) {
+        // Keep only the visible hero fields for the lifetime of this profile's home page.
+        var hero: Hero? = null
+    }
+    internal data class Hero(val id: String, val picture: String, val overview: String)
     private data class CachedHome(val page: Home, val expires: Long)
     private val homes = mutableMapOf<String, CachedHome>()
+    private data class CachedFeed(val viewer: Viewer, val rows: List<DiscoveryShelf>, val expires: Long)
+    private val feedLock = Mutex()
+    private var feed: CachedFeed? = null
     private var rowVersion = 0L
+
+    internal suspend fun suggestions(active: Viewer): List<DiscoveryShelf> = feedLock.withLock {
+        val revision = synchronized(this) {
+            checkEpoch(active.epoch)
+            feed?.takeIf { it.viewer == active && it.expires > System.nanoTime() }?.let { return it.rows }
+            rowVersion
+        }
+        val result = buildFeed(active)
+        synchronized(this) {
+            checkEpoch(active.epoch)
+            if (revision != rowVersion) throw CancellationException("Playback changed")
+            feed = CachedFeed(active, result, System.nanoTime() + 60_000_000_000L)
+        }
+        result
+    }
 
     /** Playback changes resume positions but does not invalidate artwork. */
     @Synchronized
     fun invalidateRows() {
         rowVersion++
+        feed = null
         homes.clear()
     }
 
@@ -69,11 +105,13 @@ class NativeCatalog internal constructor(
     @Synchronized
     fun clear() {
         epoch.incrementAndGet()
+        guestRoute = false
+        feed = null
         homes.clear()
         artwork.evictAll()
     }
 
-    private fun checkEpoch(version: Long) {
+    internal fun checkEpoch(version: Long) {
         if (version != epoch.get()) throw CancellationException("Viewer changed")
     }
 
@@ -91,22 +129,55 @@ class NativeCatalog internal constructor(
         return uri
     }
 
+    private fun apiUri(path: String, params: Map<String, String> = emptyMap()): URI {
+        require(path.startsWith("/api/") && '?' !in path && '#' !in path)
+        val query = params.entries.joinToString("&") { (k, v) -> encode(k) + "=" + encode(v) }
+        val uri = resolve(path.drop(1) + if (query.isEmpty()) "" else "?$query")
+        require(uri.rawPath.startsWith(root.rawPath + "api/"))
+        return uri
+    }
+
     // Only the validated URL receives its own WebView cookies, never a redirect target.
-    private suspend fun read(uri: URI, image: Boolean): ByteArray {
+    private suspend fun request(
+        uri: URI, version: Long, imagePath: String? = null, method: String = "GET", body: ByteArray? = null,
+    ): ByteArray {
+        val image = imagePath != null
+        val anonymous = imagePath != null && publicArtwork.matches(imagePath)
+        val cache = anonymous && ArtworkCache.enabled()
         val url = uri.toASCIIString()
         val connection = uri.toURL().openConnection() as HttpURLConnection
         val limit = if (image) 6 * 1024 * 1024 else 4 * 1024 * 1024
         try {
             connection.instanceFollowRedirects = false
-            connection.useCaches = false
+            connection.requestMethod = method
+            connection.useCaches = cache
             connection.connectTimeout = 5_000
             connection.readTimeout = if (image) 10_000 else 15_000
             connection.setRequestProperty("Accept", if (image) "image/*" else "application/json")
-            cookieFor(url)?.takeIf { it.isNotBlank() }?.let {
-                connection.setRequestProperty("Cookie", it)
+            if (!anonymous) {
+                val cookie = cookieFor(url)?.takeIf { it.isNotBlank() }
+                if (method != "GET" && cookie == null) throw Failure(401)
+                if (cookie != null) connection.setRequestProperty("Cookie", cookie)
+            }
+            currentCoroutineContext().ensureActive()
+            checkEpoch(version)
+            if (body != null) {
+                connection.doOutput = true
+                connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                // Stream a known length. HttpURLConnection must not buffer and replay a mutation.
+                connection.setFixedLengthStreamingMode(body.size)
+                connection.outputStream.use { stream ->
+                    currentCoroutineContext().ensureActive()
+                    checkEpoch(version)
+                    stream.write(body)
+                }
             }
             val status = connection.responseCode
             if (status !in 200..299) throw Failure(status)
+            if (method == "DELETE") {
+                if (status != 204) throw Failure(status)
+                return ByteArray(0)
+            }
             if (connection.contentLengthLong > limit) throw IOException("Response too large")
             return connection.inputStream.use { input ->
                 val output = ByteArrayOutputStream()
@@ -125,31 +196,75 @@ class NativeCatalog internal constructor(
         }
     }
 
-    suspend fun get(path: String, params: Map<String, String> = emptyMap()): JSONObject =
-        withContext(Dispatchers.IO) {
-            val version = epoch.get()
-            require(path.startsWith("/api/") && '?' !in path && '#' !in path)
-            val query = params.entries.joinToString("&") { (k, v) -> encode(k) + "=" + encode(v) }
-            val uri = resolve(path.drop(1) + if (query.isEmpty()) "" else "?$query")
-            require(uri.rawPath.startsWith(root.rawPath + "api/"))
-            val result = jsonLoader?.invoke(uri) ?: JSONObject(read(uri, false).toString(Charsets.UTF_8))
+    suspend fun get(path: String, params: Map<String, String> = emptyMap()): JSONObject {
+        val version = epoch.get()
+        return withContext(Dispatchers.IO) {
+            checkEpoch(version)
+            val uri = apiUri(path, params)
+            val result = jsonLoader?.invoke(uri) ?: JSONObject(request(uri, version).toString(Charsets.UTF_8))
+            checkEpoch(version)
             val expected = params["expectedProfileId"]
-            if (expected != null && result.has("profileId") && result.optString("profileId") != expected) {
+            if (expected != null && result.has("profileId") && result.opt("profileId") != expected) {
                 throw Failure(409)
             }
+            result
+        }
+    }
+
+    // Owner-only profile imports. Native clients use the session cookie without browser fetch metadata.
+    // Torsher may already have accepted a command when the connection drops. Never replay it here.
+    internal suspend fun post(path: String, body: JSONObject): JSONObject {
+        require(Regex("$IMPORT_PATH|$IMPORT_JOB/apply").matches(path))
+        val version = epoch.get()
+        return withContext(Dispatchers.IO) {
+            val encoded = body.toString().toByteArray(Charsets.UTF_8)
+            require(encoded.size <= MAX_IMPORT_JSON)
+            val bytes = request(apiUri(path), version, method = "POST", body = encoded)
+            val result = JSONObject(bytes.toString(Charsets.UTF_8))
             checkEpoch(version)
             result
         }
+    }
+
+    internal suspend fun delete(path: String) {
+        require(Regex(IMPORT_JOB).matches(path))
+        val version = epoch.get()
+        withContext(Dispatchers.IO) {
+            request(apiUri(path), version, method = "DELETE")
+            checkEpoch(version)
+        }
+    }
 
     internal suspend fun viewer(): Viewer {
         val version = epoch.get()
-        val profiles = get("/api/profiles")
-        val id = profiles.optString("currentId")
-        if (!profiles.optBoolean("selected") || id.isBlank() || profiles.isNull("currentId")) throw Failure(403)
-        val items = profiles.optJSONArray("items") ?: throw Failure(403)
+        // Remember the successful route only. Every check still fetches the actual profile.
+        var guest = guestRoute
+        suspend fun load() = get(if (guest) "/api/guests/me" else "/api/profiles")
+        val result = try {
+            load()
+        } catch (e: Failure) {
+            if (e.status !in listOf(401, 403, 404)) throw e
+            checkEpoch(version)
+            guest = !guest
+            load()
+        }
+        if (guest) {
+            val profile = result.optJSONObject("profile") ?: throw Failure(403)
+            val id = result.opt("profileId") as? String
+            if (id.isNullOrBlank() || id != profile.opt("id")) throw Failure(409)
+            return snapshot(profile, version, guest = true)
+        }
+        val id = result.opt("currentId") as? String
+        if (result.opt("selected") != true || id.isNullOrBlank()) throw Failure(403)
+        val items = result.optJSONArray("items") ?: throw Failure(403)
         val current = (0 until items.length()).firstNotNullOfOrNull { index ->
-            items.optJSONObject(index)?.takeIf { it.optString("id") == id }
+            items.optJSONObject(index)?.takeIf { it.opt("id") == id }
         } ?: throw Failure(409)
+        return snapshot(current, version, guest = false)
+    }
+
+    @Synchronized
+    private fun snapshot(current: JSONObject, version: Long, guest: Boolean): Viewer {
         val locale = current.optString("language").replace('_', '-')
         val fallback = when (Locale.getDefault().language) {
             "ru" -> "ru-RU"
@@ -157,13 +272,16 @@ class NativeCatalog internal constructor(
             else -> "en-US"
         }
         checkEpoch(version)
-        return Viewer(id, locale.takeIf { it.matches(Regex("[a-z]{2}-[A-Z]{2}")) } ?: fallback, version)
+        val ageLimit = if (current.isNull("ageLimit")) null else current.getInt("ageLimit")
+        guestRoute = guest
+        return Viewer(current.getString("id"), locale.takeIf { it.matches(Regex("[a-z]{2}-[A-Z]{2}")) } ?: fallback,
+            version, guest, ageLimit, (current.opt("name") as? String).orEmpty())
     }
 
-    internal suspend fun home(mode: String): Home {
+    internal suspend fun home(mode: String, reads: MineReads = MineReads()): Home {
         require(mode in setOf("all", "movies", "series", "library"))
         val version = epoch.get()
-        val active = viewer()
+        val active = reads.read { checkEpoch(version); viewer() }
         val revision = synchronized(this) {
             checkEpoch(version)
             homes[mode]?.takeIf {
@@ -171,15 +289,21 @@ class NativeCatalog internal constructor(
             }?.let { return it.page }
             rowVersion
         }
-        val payload = get("/api/home", mapOf(
+        // /home validates this pair before returning personal rows. It need not echo the ID.
+        val params = mapOf(
             "mode" to mode, "language" to active.language,
             "personalContinue" to "1", "expectedProfileId" to active.id,
-        ))
+        )
+        val payload = reads.read {
+            checkEpoch(version)
+            get("/api/home", params)
+        }
+        payload.getJSONArray("rows")
         val page = Home(active, payload)
         synchronized(this) {
             checkEpoch(version)
             if (revision != rowVersion) throw CancellationException("Playback changed")
-            if (payload.optJSONArray("rows") != null && payload.isNull("catalogError")) {
+            if (payload.isNull("catalogError")) {
                 homes[mode] = CachedHome(page, SystemClock.elapsedRealtime() + 30_000)
             }
         }
@@ -189,11 +313,36 @@ class NativeCatalog internal constructor(
     suspend fun search(query: String): List<JSONObject> {
         val text = query.trim()
         if (text.isEmpty()) return emptyList()
-        val version = epoch.get()
-        val response = get("/api/catalog/search", mapOf("query" to text, "language" to viewer().language))
-        checkEpoch(version)
+        return grid(query = text).items
+    }
+
+    internal data class GridPage(val viewer: Viewer, val items: List<JSONObject>, val pages: Int)
+
+    /** A null query opens the catalog. An empty search shows trending titles. */
+    internal suspend fun grid(
+        query: String?, type: String = "movies", page: Int = 1, previous: Viewer? = null,
+        reads: MineReads = MineReads(),
+    ): GridPage {
+        val version = previous?.epoch ?: epoch.get()
+        val active = previous ?: reads.read { checkEpoch(version); viewer() }
+        val language = mapOf("language" to active.language)
+        val response = reads.read {
+            checkEpoch(version)
+            when {
+                query == null -> get("/api/catalog/discover", language + mapOf(
+                    "type" to type, "sort" to "popularity", "page" to page.toString(),
+                ))
+                query.isEmpty() -> get("/api/catalog/trending", language)
+                else -> get("/api/catalog/search", language + ("query" to query))
+            }
+        }
         val items = response.getJSONArray("items")
-        return (0 until items.length()).mapNotNull { items.optJSONObject(it) }
+        // These endpoints apply age filters and own ratings but ignore expectedProfileId.
+        if (response.has("profileId") && response.opt("profileId") != active.id) throw Failure(409)
+        if (reads.read { checkEpoch(version); viewer() } != active) throw Failure(409)
+        checkEpoch(version)
+        return GridPage(active, (0 until items.length()).mapNotNull { items.optJSONObject(it) },
+            response.optInt("totalPages", 1).coerceIn(1, 500))
     }
 
     // Details and extras belong to one user action. Keep the snapshot local
@@ -225,7 +374,7 @@ class NativeCatalog internal constructor(
                 checkEpoch(version)
                 artwork.get(path)?.let { return@withContext it }
                 try {
-                    val bytes = read(resolve(path), true)
+                    val bytes = request(resolve(path), version, imagePath = path)
                     val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
                     if (options.outWidth !in 1..32768 || options.outHeight !in 1..32768) {
@@ -241,7 +390,7 @@ class NativeCatalog internal constructor(
                         ?: return@withContext null
                     synchronized(this@NativeCatalog) {
                         checkEpoch(version)
-                        artwork.put(path, bitmap)
+                        if (publicArtwork.matches(path)) artwork.put(path, bitmap)
                     }
                     bitmap
                 } catch (e: CancellationException) {

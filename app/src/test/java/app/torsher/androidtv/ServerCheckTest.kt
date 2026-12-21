@@ -4,6 +4,7 @@ import java.io.IOException
 import java.net.SocketTimeoutException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ServerCheckTest {
@@ -38,5 +39,26 @@ class ServerCheckTest {
     @Test
     fun timeoutWhenServerIsSilent() {
         assertEquals(CheckResult.Timeout, check { _, _ -> throw SocketTimeoutException() })
+    }
+
+    @Test fun savedServerRetriesTransientProxyOnceWithinOriginalBudget() = runBlocking {
+        val budgets = mutableListOf<Int>()
+        val result = checkServer(base, HealthRequest { _, timeout ->
+            budgets.add(timeout)
+            if (budgets.size == 1) 502 to "gateway" else 200 to """{"status":"ok"}"""
+        }, reconnect = true)
+        assertEquals(CheckResult.Ok, result)
+        assertEquals(2, budgets.size)
+        assertEquals(CHECK_TIMEOUT_MS, budgets.first())
+        assertTrue(budgets.last() in 250 until CHECK_TIMEOUT_MS)
+    }
+
+    @Test fun reconnectNeverRetriesForeignPagesOrInvalidCredentials() = runBlocking {
+        for (status in listOf(200, 302, 401, 403, 404)) {
+            var calls = 0
+            val result = checkServer(base, HealthRequest { _, _ -> calls++; status to "login" }, reconnect = true)
+            assertEquals(CheckResult.NotTorsher, result)
+            assertEquals(1, calls)
+        }
     }
 }

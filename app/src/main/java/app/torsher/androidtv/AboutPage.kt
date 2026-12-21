@@ -2,7 +2,6 @@ package app.torsher.androidtv
 
 import android.annotation.SuppressLint
 import android.content.Intent
-import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import androidx.core.net.toUri
@@ -15,6 +14,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.res.ResourcesCompat
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
@@ -67,12 +67,12 @@ private fun latestTouchRelease(): TouchRelease? {
 @SuppressLint("SetTextI18n")
 class AboutPage @JvmOverloads constructor(activity: android.content.Context, close: () -> Unit = {}) : ScrollView(activity) {
     private var request: Job? = null
-    private val amber = Color.rgb(232, 184, 74)
-    private val muted = Color.rgb(174, 182, 198)
+    private val amber = Palette.accent.toArgb()
+    private val muted = Palette.muted.toArgb()
     private val onest = ResourcesCompat.getFont(context, R.font.onest)
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
-    private fun label(title: String, size: Float, color: Int = Color.WHITE) = TextView(context).apply {
+    private fun label(title: String, size: Float, color: Int = Palette.text.toArgb()) = TextView(context).apply {
         text = title
         typeface = onest
         textSize = size
@@ -81,12 +81,12 @@ class AboutPage @JvmOverloads constructor(activity: android.content.Context, clo
     }
 
     private fun button(title: String, primary: Boolean = false, action: () -> Unit) =
-        label(title, 16f, if (primary) Color.BLACK else Color.WHITE).apply {
+        label(title, 16f, (if (primary) Palette.accentInk else Palette.text).toArgb()).apply {
             isFocusable = true
             setPadding(dp(16), dp(12), dp(16), dp(12))
             minimumHeight = dp(52)
             background = GradientDrawable().apply {
-                setColor(if (primary) amber else Color.rgb(17, 20, 27))
+                setColor((if (primary) Palette.accentFill else Palette.surface).toArgb())
                 cornerRadius = dp(16).toFloat()
             }
             if (primary) gravity = Gravity.CENTER
@@ -106,7 +106,7 @@ class AboutPage @JvmOverloads constructor(activity: android.content.Context, clo
 
     init {
         isFillViewport = true
-        setBackgroundColor(Color.BLACK)
+        setBackgroundColor(Palette.bg.toArgb())
         val page = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(12), dp(20), dp(32))

@@ -41,6 +41,10 @@
   window.touchCancel = () => { ++generation; };
   window.touchNavigate = async path => {
     if (typeof path !== 'string' || !/^\/(?!\/)/.test(path)) return;
+    // Native taps are invisible to the TV client's inactivity detector.
+    // Wake its listener before opening a page. No synthetic click on any control.
+    window.dispatchEvent(new MouseEvent('mousedown', {cancelable:true}));
+    if (window.touchStyle) window.touchStyle();
     const ticket = ++generation;
     if (window.touchDismiss) await window.touchDismiss();
     if (ticket !== generation) return;

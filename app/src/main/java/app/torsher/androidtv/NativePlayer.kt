@@ -16,6 +16,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
@@ -40,6 +41,7 @@ class NativePlayer(
     private val onActiveChanged: (Boolean) -> Unit,
 ) {
     private var player: ExoPlayer? = null
+    private val listener = Listener()
     private val state = PlayerState()
     private val ticker = Handler(Looper.getMainLooper())
 
@@ -83,12 +85,15 @@ class NativePlayer(
         val current = MediaLoad(clock)
         media = current
         val exo = ExoPlayer.Builder(context).build()
+        // The showcase owns explicit subtitles, including text from HLS sidecars.
+        // Don't let a forced/default MKV track start a second renderer in Media3.
+        exo.trackSelectionParameters = playbackTracks(exo.trackSelectionParameters)
         player = exo
         exo.setVideoSurfaceView(surface)
         exo.setVideoFrameMetadataListener { timestampUs, _, _, _ ->
             current.frame.set(NativeFrame(timestampUs / 1000, clock?.offsetSeconds()))
         }
-        exo.addListener(Listener())
+        exo.addListener(listener)
         if (!wasActive) onActiveChanged(true)
         ticker.post(tick)
         state.events += "emptied"
@@ -193,9 +198,16 @@ class NativePlayer(
 
     private fun disposePlayer() {
         val exo = player ?: return
+        // release() can still notify listeners, including a decoder release timeout.
+        // After stop or source replacement no such event belongs to the active stream.
+        exo.removeListener(listener)
         player = null
         ticker.removeCallbacks(tick)
+        surface.keepScreenOn = false
+        val started = SystemClock.elapsedRealtime()
         exo.release()
+        val elapsed = SystemClock.elapsedRealtime() - started
+        if (elapsed >= 500) android.util.Log.w("TouchPlayback", "Slow decoder release: $elapsed ms")
     }
 
     /**
@@ -395,6 +407,9 @@ internal class PendingSeek(
         return reachedMs == previousPositionMs && abs(targetMs - reachedMs) <= 1
     }
 }
+
+internal fun playbackTracks(current: TrackSelectionParameters): TrackSelectionParameters =
+    current.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
 
 /** Размер кадра, вписанного в контейнер без обрезки */
 fun containSize(videoWidth: Float, videoHeight: Float, boxWidth: Int, boxHeight: Int): Pair<Int, Int> {

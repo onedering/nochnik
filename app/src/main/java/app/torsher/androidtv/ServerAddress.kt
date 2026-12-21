@@ -40,7 +40,7 @@ fun displayAddress(base: String) = base.removePrefix("http://")
 fun healthUrl(base: String) = "$base/api/health"
 
 /** Сенсорная витрина использует браузерный ввод и нативный мост Android. */
-fun showcaseUrl(base: String) = "$base/?platform=web"
+fun showcaseUrl(base: String, tv: Boolean = false) = "$base/?platform=" + if (tv) "tv" else "web"
 
 /** Origin базового адреса: по нему WebView пускает мост только на страницы сервера */
 fun originOf(base: String): String {

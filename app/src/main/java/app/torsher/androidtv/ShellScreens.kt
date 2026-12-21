@@ -360,7 +360,7 @@ private fun Outdated(version: String, onContinue: () -> Unit) {
 }
 
 @Composable
-private fun ShellButton(
+internal fun ShellButton(
     label: String,
     primary: Boolean,
     modifier: Modifier = Modifier,
@@ -373,7 +373,7 @@ private fun ShellButton(
     val background = when {
         !enabled -> Palette.accent.copy(alpha = 0.18f)
         focused -> Palette.focus
-        primary -> Palette.accent
+        primary -> Palette.accentFill
         else -> Palette.glass
     }
     val color = when {

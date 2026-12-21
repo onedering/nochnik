@@ -7,12 +7,13 @@ import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.WindowManager
-import android.webkit.CookieManager
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.graphics.toArgb
+import androidx.core.graphics.drawable.toDrawable
 import androidx.lifecycle.lifecycleScope
 import androidx.webkit.WebViewCompat
 import kotlinx.coroutines.launch
@@ -24,6 +25,7 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     private val nav by lazy { MobileNav(this, ::selectAction) }
     private lateinit var content: LinearLayout
+    private var stage: CatalogStage? = null
     private val menu by lazy { PlayerMenuView(this, ::selectAction) }
 
     private var native: NativeScreens? = null
@@ -33,11 +35,66 @@ class MainActivity : ComponentActivity() {
     private var webHomeRequested = false
     private var webTitleRoot: String? = null
     private var underProfile = false
+    private var guestMode = false
+    private var transition = 0L
+
+    private fun finishTransition() {
+        transition++
+        stage?.cancelTransition()
+    }
+
+    // A hidden WebView can still hold a frame from the last title. Don't reveal it during navigation.
+    private fun openTitle(opened: Showcase, target: String) {
+        val view = opened.view
+        val ticket = ++transition
+        stage?.prepareTitle()
+        fun reveal() {
+            if (ticket != transition || showcase !== opened) return
+            transition++
+            opened.deferImages(false)
+            stage?.showTitle()
+        }
+        val check = "location.hash.slice(1).split('?')[0].replace(/%3A/gi,':') === $target && " +
+            "!!document.querySelector('main.title')"
+        fun waitForPage() {
+            if (ticket != transition || showcase !== opened) return
+            view.evaluateJavascript(check) { ok ->
+                if (ticket != transition || showcase !== opened) return@evaluateJavascript
+                if (ok == "true") {
+                    opened.deferImages(false)
+                    view.postVisualStateCallback(ticket, object : android.webkit.WebView.VisualStateCallback() {
+                        override fun onComplete(requestId: Long) = reveal()
+                    })
+                    // Some WebViews delay visual callbacks after becoming visible.
+                    // Only fall back if the requested page is still the active one.
+                    view.postDelayed({
+                        if (ticket == transition && showcase === opened) {
+                            view.evaluateJavascript(check) { current ->
+                                if (current == "true") view.postOnAnimation { reveal() }
+                            }
+                        }
+                    }, 800)
+                } else view.postDelayed({ waitForPage() }, 100)
+            }
+        }
+        view.evaluateJavascript("window.touchNavigate($target)") { waitForPage() }
+        view.postDelayed({
+            if (ticket == transition && showcase === opened) {
+                android.util.Log.w("TouchNavigation", "Title transition timed out")
+                displayNative()
+                android.widget.Toast.makeText(this, R.string.title_retry, android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }, 8_000)
+    }
 
     private fun displayNative(next: String? = null, fromProfile: Boolean = false) {
         val pages = native ?: return
         val opened = showcase ?: return
         if (playing) return
+        if (stage?.waiting == true) {
+            opened.view.evaluateJavascript("window.touchCancel && window.touchCancel()", null)
+        }
+        finishTransition()
         autoNative = false
         showingNative = true
         returnToNative = false
@@ -45,6 +102,7 @@ class MainActivity : ComponentActivity() {
         webTitleRoot = null
         pages.activate(next, fromProfile)
         pages.view.visibility = View.VISIBLE
+        opened.deferImages(true)
         opened.view.visibility = View.GONE
         nav.update(pages.route)
     }
@@ -57,29 +115,40 @@ class MainActivity : ComponentActivity() {
 
     private fun serverScreen(path: String) {
         val opened = showcase ?: return
-        hideNative()
         autoNative = false
         returnToNative = true
         webHomeRequested = path == "/"
         webTitleRoot = path.takeIf { it.startsWith("/title/") && !it.substringAfter("/title/").contains('/') && '?' !in it }
+        if (webTitleRoot == null) {
+            hideNative()
+            opened.deferImages(false)
+        } else showingNative = false
         if (path == "/discover") {
             picking = true
             opened.view.evaluateJavascript("window.touchPick(true)", null)
         } else {
             if (path.startsWith("/mine?")) mineRoute=path
             val target = org.json.JSONObject.quote(path)
-            opened.view.evaluateJavascript("window.touchNavigate($target)", null)
+            if (webTitleRoot != null) openTitle(opened, target)
+            else opened.view.evaluateJavascript("window.touchNavigate($target)", null)
         }
     }
 
     private fun tryStartNative(source: Showcase, tries: Int = 24) {
         if (source !== showcase || !ready || !autoNative || playing || profilePage != null ||
             admin != null || about != null || picking) return
-        source.view.evaluateJavascript("!!(document.querySelector('main.home .rail__avatar') && window.touchNavigate)") { ok ->
+        source.view.evaluateJavascript(
+            "window.touchNavigate && document.querySelector('main.home .rail') ? " +
+                "(document.querySelector('main.home .rail__avatar') ? 1 : 2) : 0"
+        ) { ok ->
             if (source !== showcase || !autoNative || playing || !ready || profilePage != null ||
                 admin != null || about != null || picking) return@evaluateJavascript
-            if (ok == "true") displayNative("all")
+            if (ok == "1" || ok == "2") {
+                guestMode = ok == "2"
+                displayNative("all")
+            }
             else if (tries > 0) source.view.postDelayed({ tryStartNative(source,tries-1) },250)
+            else source.deferImages(false)
         }
     }
 
@@ -118,7 +187,7 @@ class MainActivity : ComponentActivity() {
     private fun hideAbout() {
         val page = about ?: return
         about = null
-        content.removeView(page)
+        stage?.view?.removeView(page)
         page.dispose()
         showcase?.view?.visibility = View.VISIBLE
         nav.update(lastRoute)
@@ -130,7 +199,7 @@ class MainActivity : ComponentActivity() {
         }
         about = page
         opened.view.visibility = View.GONE
-        content.addView(page, 0, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+        stage?.view?.addView(page)
         nav.update("/profile")
     }
 
@@ -144,8 +213,8 @@ class MainActivity : ComponentActivity() {
 
     private fun systemBars(video: Boolean) {
         val bars = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
-        bars.isAppearanceLightStatusBars = false
-        bars.isAppearanceLightNavigationBars = false
+        bars.isAppearanceLightStatusBars = !video && TouchTheme.isLight
+        bars.isAppearanceLightNavigationBars = !video && TouchTheme.isLight
         bars.show(androidx.core.view.WindowInsetsCompat.Type.navigationBars())
         if (video) bars.hide(androidx.core.view.WindowInsetsCompat.Type.statusBars()) else bars.show(androidx.core.view.WindowInsetsCompat.Type.statusBars())
     }
@@ -153,19 +222,19 @@ class MainActivity : ComponentActivity() {
     private fun hideAdmin() {
         val page = admin ?: return
         admin = null
-        content.removeView(page)
+        stage?.view?.removeView(page)
         page.dispose()
         showcase?.view?.visibility = View.VISIBLE
         nav.update(lastRoute)
     }
 
-    private fun showAdmin(opened: Showcase) {
-        val page = AdminPage(this) {
+    private fun showAdmin(opened: Showcase, stock: Boolean = false) {
+        val page = AdminPage(this, stock) {
             if (showcase === opened && admin != null) selectAction(TouchAction.Profile)
         }
         admin = page
         opened.view.visibility = View.GONE
-        content.addView(page, 0, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+        stage?.view?.addView(page)
         nav.update("/profile")
     }
     private var mineRoute = "/mine" 
@@ -173,7 +242,7 @@ class MainActivity : ComponentActivity() {
     private fun hideProfile() {
         val page = profilePage ?: return
         profilePage = null
-        content.removeView(page)
+        stage?.view?.removeView(page)
         showcase?.view?.visibility = View.VISIBLE
         nav.update(lastRoute)
     }
@@ -184,11 +253,20 @@ class MainActivity : ComponentActivity() {
             closeShowcase()
             connect(base)
         }
+        page.guestMode = guestMode
+        page.onThemeChanged = {
+            if (page === profilePage) {
+                applyTheme()
+                nav.update("/profile")
+            }
+        }
         profilePage = page
         opened.view.visibility = View.GONE
-        content.addView(page, 0, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+        stage?.view?.addView(page)
         nav.update("/profile")
-        page.loadStats(opened.view)
+        if (guestMode) return
+        val catalog = native?.api
+        if (catalog != null) page.loadStats(catalog) else page.loadStats(opened.view)
         opened.view.evaluateJavascript("window.touchViewer ? window.touchViewer() : null") {
             if (page === profilePage) page.bind(it ?: "null")
         }
@@ -203,8 +281,30 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun selectAction(action: TouchAction) {
+        if (action == TouchAction.Trailers) return showTrailerSettings()
+        if (action == TouchAction.ImportRatings) {
+            val page = profilePage ?: return
+            val screens = native ?: return
+            if (!guestMode && !page.guestMode) showKinopoiskImport(screens.api) {
+                if (screens === native) {
+                    screens.refreshOnReturn()
+                    if (page === profilePage) page.refreshStats(screens.api)
+                }
+            }
+            return
+        }
         val opened = showcase ?: return
-        if (!ready && action.key == null && action != TouchAction.Server) {
+        finishTransition()
+        // The owner's login can land on the panel dashboard if the browser was already signed in.
+        if (opened.inPanel && action.key == null && action != TouchAction.Server) {
+            queued = action.takeUnless { it == TouchAction.Home }
+            autoNative = true
+            ready = false
+            opened.load()
+            return
+        }
+        if (!ready && action.key == null && action != TouchAction.Server &&
+            action != TouchAction.Profile && action != TouchAction.Stock && action != TouchAction.Panel) {
             queued = action
             return
         }
@@ -231,6 +331,7 @@ class MainActivity : ComponentActivity() {
                 TouchAction.Series -> "series"
                 TouchAction.Catalog -> "catalog"
                 TouchAction.Mine -> "watchlist"
+                TouchAction.Watched -> "watched"
                 TouchAction.Player -> "continue"
                 else -> null
             }
@@ -253,15 +354,18 @@ class MainActivity : ComponentActivity() {
         when (action) {
             TouchAction.Discover -> {
                 picking = true
+                opened.deferImages(false)
                 nav.update("/discover")
                 opened.view.evaluateJavascript("window.touchPick(true)", null)
             }
             TouchAction.Profile -> showProfile(opened)
             TouchAction.Panel -> showAdmin(opened)
+            TouchAction.Stock -> showAdmin(opened, stock = true)
             TouchAction.About -> showAbout(opened)
             TouchAction.Pip -> smallWindow()
             else -> {
                 action.path?.let { path ->
+                    opened.deferImages(false)
                     if (path.startsWith("/mine?")) mineRoute = path
                     nav.update(path)
                     val target = org.json.JSONObject.quote(path)
@@ -290,6 +394,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        ArtworkCache.install(applicationContext)
+        TouchTheme.restore(this)
 
         addOnPictureInPictureModeChangedListener { info ->
             enteringPip = false
@@ -322,6 +428,7 @@ class MainActivity : ComponentActivity() {
             send = { showcase?.send(it) },
             onActiveChanged = { active ->
                 if (active) {
+                    finishTransition()
                     if (showingNative) hideNative()
                     hideAbout()
                     hideAdmin()
@@ -332,7 +439,7 @@ class MainActivity : ComponentActivity() {
                 playing = active
                 if (!active) {
                     menu.dismiss()
-                    native?.onPlaybackEnded()
+                    native?.refreshOnReturn()
                 }
                 nav.visibility = if (active) View.GONE else View.VISIBLE
                 surface.visibility = if (active) View.VISIBLE else View.GONE
@@ -350,11 +457,19 @@ class MainActivity : ComponentActivity() {
             if (right != oldRight || bottom != oldBottom) player.onBoundsChanged()
         }
         setContentView(root)
+        applyTheme()
         onBackPressedDispatcher.addCallback(this, back)
 
         val webView = WebViewCompat.getCurrentWebViewPackage(this)?.versionName
         if (isWebViewOutdated(webView)) screen.value = ShellScreen.Outdated(webView.orEmpty())
         else start()
+    }
+
+    private fun applyTheme() {
+        window.setBackgroundDrawable(Palette.bg.toArgb().toDrawable())
+        root.setBackgroundColor(if (playing) Color.BLACK else Palette.bg.toArgb())
+        systemBars(playing)
+        showcase?.applyTheme(playing)
     }
 
     override fun onPause() {
@@ -365,7 +480,7 @@ class MainActivity : ComponentActivity() {
         }
         // WebView пишет cookie на диск лениво: без этого сессия устройства
         // теряется, если систему выгрузит приложение из фона
-        CookieManager.getInstance().flush()
+        flushSessionCookies()
     }
 
     override fun onStop() {
@@ -411,7 +526,7 @@ class MainActivity : ComponentActivity() {
         screen.value = ShellScreen.Connecting(base)
 
         lifecycleScope.launch {
-            val result = checkServer(base)
+            val result = checkServer(base, reconnect = base == store.load())
             if (current != attempt) return@launch
 
             if (result == CheckResult.Ok) {
@@ -445,11 +560,12 @@ class MainActivity : ComponentActivity() {
         }
         native = pages
         nav.visibility = View.VISIBLE
-        menu.visibility = View.GONE
+        menu.dismiss()
+        val layers = CatalogStage(pages.view, opened.view)
+        stage = layers
         content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            addView(opened.view, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
-            addView(pages.view, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+            addView(layers.view, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
             addView(nav, MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         }
         root.addView(content, MATCH_PARENT, MATCH_PARENT)
@@ -475,6 +591,10 @@ class MainActivity : ComponentActivity() {
         native?.view?.disposeComposition()
         native?.api?.clear()
         native = null
+        guestMode = false
+        finishTransition()
+        stage?.view?.removeAllViews()
+        stage = null
         content.removeAllViews()
         root.removeView(content)
         opened.destroy()
@@ -499,11 +619,17 @@ class MainActivity : ComponentActivity() {
         }
 
         override fun onRoute(route: String) {
+            // The first push can publish a replacement for the old history entry.
+            // An update for home is not a request to cancel a pending title.
+            if (stage?.ignoreHistoryUpdate(route) == true) return
             lastRoute = if (route == "/mine") mineRoute else route
             if (picking && route.startsWith("/title/")) closePicker()
             val path = route.substringBefore('?')
             if (path != "/") webHomeRequested = false
             if (path == "/connect" || path == "/profiles" || path == "/guest/login") {
+                finishTransition()
+                showcase?.deferImages(false)
+                guestMode = false
                 if (picking) closePicker()
                 if (showingNative) hideNative()
                 hideProfile()
@@ -552,6 +678,7 @@ class MainActivity : ComponentActivity() {
             val opened = showcase
             when {
                 menu.isOpen -> menu.dismiss()
+                stage?.waiting == true -> displayNative()
                 about != null -> selectAction(TouchAction.Profile)
                 admin != null -> admin?.back()
                 profilePage != null -> {

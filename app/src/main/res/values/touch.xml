@@ -1,4 +1,12 @@
 <resources>
+  <string name="touch_trailers">Trailers · TMDB</string>
+  <string name="import_ratings">Kinopoisk ratings</string>
+  <string name="title_retry">Could not load details. Try opening the title again.</string>
+  <string name="touch_theme">Theme</string>
+  <string name="theme_dark">Dark</string>
+  <string name="theme_light">Light</string>
+  <string name="guest_badge">Guest</string>
+  <string name="guest_devices">Guest devices</string>
   <string name="touch_close_panel">Back to catalog</string>
   <string name="touch_reload">Reload</string>
   <string name="touch_menu">Player menu</string>
@@ -27,6 +35,8 @@
   <string name="nav_viewer">Viewer</string>
   <string name="stats_watched">Watched</string>
   <string name="stats_watchlist">Watchlist</string>
+  <string name="stats_missing" translatable="false">–</string>
+  <string name="stats_value" translatable="false">%1$s · %2$s</string>
   <string name="stats_runtime">Diary runtime</string>
   <string name="stats_partial">Partial diary runtime</string>
   <string name="stats_hours">%1$d h %2$d min</string>
@@ -39,4 +49,5 @@
   <string name="pip_denied">Allow picture in picture in Android settings</string>
   <string name="touch_current_server" translatable="false">✓\u0020\u0020%1$s</string>
   <string name="touch_back_label" translatable="false">‹\u0020\u0020%1$s</string>
+  <string name="stock_showcase">Original server interface</string>
 </resources>

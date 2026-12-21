@@ -9,12 +9,15 @@ import re,json,subprocess,os
 a=Path(__file__).resolve().parents[1] / 'app/src/main/assets'
 css=re.sub(r'\[data-v-[a-z0-9]+\]','',Path(sys.argv[1]).read_text())
 css=re.sub(r'@font-face\{[^}]*\}','',css)
-js=(a/'touch.js').read_text().replace('"/*MOBILE_CSS*/"',json.dumps((a/'mobile.css').read_text()+'\n'+(a/'pixel.css').read_text()))+'\n'+(a/'discover.js').read_text()+'\n'+(a/'shelf.js').read_text()+'\n'+(a/'covers.js').read_text()+'\n'+(a/'sheet.js').read_text()
+js=(a/'touch.js').read_text().replace('"/*MOBILE_CSS*/"',json.dumps('\n'.join((a/name).read_text() for name in ('mobile.css','pixel.css','appearance.css'))))+'\n'+(a/'discover.js').read_text()+'\n'+(a/'shelf.js').read_text()+'\n'+(a/'covers.js').read_text()+'\n'+(a/'sheet.js').read_text()
 poster='<button class="poster-card"><span class="poster-card__frame"></span><span class="poster-card__title">Дорога к звёздам</span></button>'
 row='<section class="row"><h2 class="row__title">Популярное</h2><div class="row__clip row__clip--native"><div class="row__track">'+('<div class="row__item">'+poster+'</div>')*11+'</div></div></section>'
 screens={'home':'<main class="home"><div class="home__hero"><div class="hero hero--compact"><h1 class="hero__title">Дорога к звёздам</h1><p class="hero__overview">Фильм о путешествии.</p></div></div><div class="home__rows home__rows--native">'+row*6+'</div></main>',
 'search':'<main class="search"><div class="search__left"><input class="field" placeholder="Поиск"></div><div class="search__right search__right--native"><div class="grid">'+poster*12+'</div></div></main>',
-'title':'<main class="title title--native"><div class="title__stack"><div class="title__head"><div class="title__info"><h1 class="title__name">Путешествие вокруг Земли</h1><p class="title__overview">Интересная история</p><div class="title__meta-row"><span class="title__rating ratings"><span class="ratings__item">TMDB 6.7</span><span class="ratings__item">IMDb 6.9</span></span><span class="title__meta">2026 · Фильм · 2 ч 30 мин · фантастика, боевик, приключения</span><span class="title__age">PG-13</span></div><dl class="facts"><div class="facts__item"><dt class="facts__label">Премьера</dt><dd class="facts__value">15 декабря 2026 г.</dd></div><div class="facts__item"><dt class="facts__label">Бюджет</dt><dd class="facts__value">533 000 000 $</dd></div></dl></div><p class="title__overview">Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. </p><span class="title__overview-more">Ещё</span><div class="title__actions"><div class="button-row"><div class="button-row__fit"><button class="action title__primary">Смотреть</button><button class="action title__secondary">Отложить</button></div></div></div></div>'+row+'</div></main>',
+'title':('<main class="title title--native">'
+ '<img class="title__backdrop" alt="" src="data:,broken"><div class="title__shade"></div><div class="title__dim"></div>'
+ '<div><button class="screen-back" data-focusable>‹</button></div>'
+ '<div class="title__stack"><section class="title__head" data-block="head"><div class="title__info"><h1 class="title__name">Путешествие вокруг Земли</h1><p class="title__overview">Интересная история</p><div class="title__meta-row"><span class="title__rating ratings"><span class="ratings__item">TMDB 6.7</span><span class="ratings__item">IMDb 6.9</span></span><span class="title__meta">2026 · Фильм · 2 ч 30 мин · фантастика, боевик, приключения</span><span class="title__age">PG-13</span></div><dl class="facts"><div class="facts__item"><dt class="facts__label">Премьера</dt><dd class="facts__value">15 декабря 2026 г.</dd></div><div class="facts__item"><dt class="facts__label">Бюджет</dt><dd class="facts__value">533 000 000 $</dd></div></dl></div><p class="title__overview">Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. </p><span class="title__overview-more">Ещё</span><div class="title__actions"><div class="button-row"><div class="button-row__fit"><button class="action title__primary">Смотреть</button><button class="action title__secondary">Отложить</button></div></div></div></section>'+row+'</div></main>'),
 'connect':'<main class="connect"><div class="connect__body"><div class="connect__guide"><h1 class="connect__title">Подключить устройство</h1></div><div class="connect__card"><div class="connect__code">123456</div></div></div></main>'}
 # Reproduce inline flex-shrink and the row height set by SourcesScreen after measuring one result.
 filters=''.join(f'<button class="chip action-button" style="flex-shrink:4"><span class="action-button__text"><span class="action-button__label">{label}</span></span></button>' for label in ('Все серии','Озвучка и перевод','Качество видео','Сортировка по размеру','Поиск по названию'))
@@ -41,6 +44,68 @@ window.fetch=async url=>{
  return {ok:true,json:async()=>data};
 };
 const tick=()=>new Promise(r=>setTimeout(r,40));
+async function checkTrailer(main) {
+ const link=$('.tt-trailer'), back=$('.screen-back'), art=$('.title__backdrop');
+ const hit=(x,y)=>document.elementFromPoint(x,y);
+ const center=el=>{
+   const r=el.getBoundingClientRect();
+   return el.contains(hit(r.left+r.width/2,r.top+r.height/2));
+ };
+ check(link instanceof HTMLAnchorElement && link.getAttribute('href')==='torsher-touch://trailer' &&
+       link.textContent==='Трейлер' && link.tabIndex===0,'trailer link');
+ const preview=rect('.tt-trailer'), label=rect('.tt-trailer span');
+ check(label.height>=44 && label.left>=rect('.screen-back').right && label.top>=0 &&
+       label.bottom<=preview.bottom && preview.bottom<=rect('.title__name').top,'trailer overlap');
+ check(center(back) && center(link) && link.contains(hit(innerWidth-24,preview.bottom/2)),'trailer hit area');
+ check(getComputedStyle(link).touchAction==='manipulation','trailer scrolling');
+ const color=getComputedStyle(link).color;
+ document.documentElement.classList.add('tt-light');
+ check(getComputedStyle(link).color!==color && center(link),'trailer light theme');
+ document.documentElement.classList.remove('tt-light');
+ check(getComputedStyle(art).visibility==='hidden','broken backdrop');
+ await new Promise(resolve=>{
+   art.onload=art.onerror=resolve;
+   art.src='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="32" height="18"/>');
+ });
+ check(art.naturalWidth===32 && getComputedStyle(art).visibility==='visible','backdrop retry '+art.naturalWidth+' '+getComputedStyle(art).visibility);
+ check(center(link),'trailer hidden after retry');
+ const enter=new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true});
+ let remote=false;
+ const onRemote=()=>{remote=true};
+ window.addEventListener('keydown',onRemote);
+ link.dispatchEvent(enter);
+ window.removeEventListener('keydown',onRemote);
+ check(!remote && !enter.defaultPrevented,'trailer Enter delegated to TV');
+ check(!link.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true})),'synthetic click allowed');
+ // --dump-dom cannot generate a user gesture. Exercise the guard separately
+ // without following an external protocol URL.
+ const allowed=()=>{
+   let blocked=false;
+   link.onclick({isTrusted:true,preventDefault(){blocked=true}});
+   return !blocked;
+ };
+ check(allowed(),'trailer tap blocked');
+ const overlay=document.createElement('div');
+ overlay.setAttribute('role','dialog');
+ main.append(overlay);
+ check(!allowed(),'trailer behind dialog');
+ overlay.remove();
+ const play=$('.title__primary');
+ play.scrollIntoView({block:'center',behavior:'instant'});
+ check(center(play),'trailer swallowed play');
+ check(Math.abs(rect('.tt-trailer').bottom+main.scrollTop-preview.bottom)<1,'trailer stayed fixed on scroll');
+ main.scrollTop=0;
+ location.hash='#/title/tmdb%3Atv%3A123?season=2';
+ check(!allowed(),'stale trailer after navigation');
+ await tick();
+ check(!link.isConnected && document.querySelectorAll('.tt-trailer').length===1,'encoded series route');
+ for (const id of ['local:movie:1','tmdb:movie:0','tmdb:tv:2147483648','tmdb:tv:9/sources','tmdb:person:11','tmdb:movie:%']) {
+   location.hash='#/title/'+id;
+   await tick();
+   check(!$('.tt-trailer'),'trailer for '+id);
+ }
+ location.hash='#/';
+}
 (async()=>{
  check(innerWidth===WIDTH,'width '+innerWidth);
  check(rect('.hero__title').width<=innerWidth,'hero');
@@ -49,6 +114,7 @@ const tick=()=>new Promise(r=>setTimeout(r,40));
  check($('.row__clip').scrollWidth>$('.row__clip').clientWidth,'rail');
  check($('.tt-tabs')!=null,'tabs');
  for(const [name,markup] of Object.entries(SCREENS)){
+   if(name==='title')location.hash='#/title/tmdb:movie:42';
    root.innerHTML=markup;
    await tick();
    const main=$('main');
@@ -60,6 +126,7 @@ const tick=()=>new Promise(r=>setTimeout(r,40));
     check(rect('.title__meta').top>=rect('.title__rating').bottom,'metadata overlap');
     check(rect('.title__meta').top>=rect('.title__age').bottom,'age overlap');
     check([...document.querySelectorAll('.facts__item,.facts__label,.facts__value')].every(e=>e.getBoundingClientRect().right<=innerWidth+1&&e.scrollWidth<=e.clientWidth+1),'clipped facts');
+    await checkTrailer(main);
    }
    if(name==='title')check(rect('.title__primary').width>rect('.title__head').width*.7&&rect('.title__primary').height>=44,'play '+JSON.stringify(rect('.title__primary')));
    if(name==='sources'){

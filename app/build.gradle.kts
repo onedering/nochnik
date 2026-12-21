@@ -23,12 +23,13 @@ android {
 
     defaultConfig {
         applicationId = "local.torsher.touch"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Ниже 24 нет androidx.webkit
         minSdk = 24
         // 37 требует запрашивать доступ к локальной сети (ACCESS_LOCAL_NETWORK)
         targetSdk = 36
         versionName = productVersion
-        versionCode = versionCodeOf(productVersion) * 100 + 6
+        versionCode = versionCodeOf(productVersion) * 100 + 8
     }
 
     signingConfigs {
@@ -43,10 +44,18 @@ android {
     }
 
     buildTypes {
+        debug {
+            // Instrumented tests must never run with a viewer's Preview cookies or history.
+            applicationIdSuffix = ".debug"
+        }
         create("preview") {
             signingConfig = signingConfigs.getByName("debug")
             isDebuggable = false
             matchingFallbacks += listOf("debug")
+        }
+        create("tvPreview") {
+            initWith(getByName("preview"))
+            applicationIdSuffix = ".tv"
         }
         release {
             isMinifyEnabled = true
@@ -102,9 +111,18 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
 
     testImplementation(libs.junit)
+    androidTestImplementation(libs.junit)
+    androidTestImplementation(libs.androidx.test.core)
+    androidTestImplementation(libs.androidx.test.runner)
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.compose.ui.test.junit4)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     // org.json в android.jar — заглушки; в JVM-тестах нужна настоящая реализация
     testImplementation(libs.json)
+}
+
+tasks.withType<Test>().configureEach {
+    val reportsDir = layout.buildDirectory.dir("reports/visual/$name")
+    outputs.dir(reportsDir)
+    systemProperty("visual.reportDir", project.relativePath(reportsDir))
 }

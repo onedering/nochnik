@@ -1,10 +1,16 @@
 // Adapt TV-only rails without taking over native scrolling, input or the player.
 (() => {
+  const styles = "/*MOBILE_CSS*/";
+  window.touchStyle = () => {
+    if (document.getElementById('tt-mobile-style')) return;
+    const css = document.createElement('style');
+    css.id = 'tt-mobile-style';
+    css.textContent = styles;
+    document.head.append(css);
+  };
+  window.touchStyle();
   if (window.__torsherTouch) return;
   window.__torsherTouch = true;
-  const css = document.createElement('style');
-  css.textContent = "/*MOBILE_CSS*/";
-  document.head.append(css);
   let start;
   function horizontalScroller(node) {
     for (let n = node; n && n !== document.body; n = n.parentElement) {
@@ -42,7 +48,58 @@
 (() => {
   if (window.__touchHome) return;
   window.__touchHome = true;
+
+  const isTrailerPath = path => {
+    if (!path.startsWith('/title/')) return false;
+    try {
+      const id = /^tmdb:(?:movie|tv):([1-9]\d{0,9})$/.exec(decodeURIComponent(path.slice(7)));
+      return id && Number(id[1]) <= 2147483647;
+    } catch { return false; }
+  };
+  // covers.js can retry the same image. Leave it mounted until it loads.
+  const updateBackdrop = img => {
+    if (img instanceof HTMLImageElement && img.classList.contains('title__backdrop'))
+      img.classList.toggle('tt-loaded', img.complete && img.naturalWidth > 0);
+  };
+  // Element load stops at document. Catch errors ahead of covers.js retries.
+  document.addEventListener('load', event => updateBackdrop(event.target), true);
+  window.addEventListener('error', event => updateBackdrop(event.target), true);
+
+  let trailer;
+  const syncTrailer = () => {
+    const title = root.querySelector('main.title');
+    if (title) updateBackdrop(title.querySelector('.title__backdrop'));
+    const head = title?.querySelector('.title__stack:not([aria-hidden="true"]) > .title__head');
+    const path = location.hash.slice(1).split('?')[0];
+    if (head && trailer?.path === path && trailer.link.parentNode === head) return;
+    trailer?.link.remove();
+    trailer = null;
+    if (!head || !isTrailerPath(path)) return;
+
+    // Let WebView distinguish taps from scrolling and deliver the user gesture
+    // to Android. The app resolves the title from its own current route.
+    const link = document.createElement('a');
+    link.className = 'tt-trailer';
+    link.href = 'torsher-touch://trailer';
+    link.setAttribute('aria-label','Смотреть трейлер');
+    const label = document.createElement('span');
+    label.textContent = 'Трейлер';
+    link.append(label);
+    // Keep Enter on this link out of the TV focus engine's current action.
+    for (const type of ['keydown','keyup']) {
+      link.addEventListener(type, event => {
+        if (event.key === 'Enter') event.stopPropagation();
+      });
+    }
+    link.onclick = event => {
+      if (!event.isTrusted || !link.isConnected || !window.touchAtRoot(path))
+        event.preventDefault();
+    };
+    head.prepend(link);
+    trailer = {path,link};
+  };
   const sync = () => {
+    syncTrailer();
     const home = document.querySelector('#app main.home, #app main.catalog');
     if (!home) return;
     let tabs = home.querySelector('.tt-tabs');

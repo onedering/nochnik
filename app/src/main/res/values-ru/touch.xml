@@ -1,4 +1,12 @@
 <resources>
+  <string name="touch_trailers">Трейлеры · TMDB</string>
+  <string name="import_ratings">Оценки из Кинопоиска</string>
+  <string name="title_retry">Карточка не загрузилась. Попробуй открыть её ещё раз.</string>
+  <string name="touch_theme">Тема</string>
+  <string name="theme_dark">Тёмная</string>
+  <string name="theme_light">Светлая</string>
+  <string name="guest_badge">Гость</string>
+  <string name="guest_devices">Устройства гостя</string>
   <string name="touch_close_panel">К витрине</string>
   <string name="touch_reload">Обновить</string>
   <string name="touch_menu">Меню плеера</string>
@@ -37,4 +45,5 @@
   <string name="check_address">Проверяем…</string>
   <string name="touch_pip">Картинка в картинке</string>
   <string name="pip_denied">Разреши режим «Картинка в картинке» в настройках Android</string>
+  <string name="stock_showcase">Витрина сервера</string>
 </resources>

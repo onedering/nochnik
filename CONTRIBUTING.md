@@ -4,21 +4,21 @@
 
 ## Сборка
 
-Нужны JDK 21, Android SDK Platform 37.2, Build Tools 36.0.0 и Platform Tools. Задай путь к SDK через `ANDROID_HOME` или `sdk.dir` в локальном файле `local.properties`. В проект входит Gradle Wrapper.
+Нужны JDK 21, Android SDK Platform 37.2, Build Tools 37.0.0 и Platform Tools. Задай путь к SDK через `ANDROID_HOME` или `sdk.dir` в локальном файле `local.properties`. В проект входит Gradle Wrapper.
 
 ```sh
 git clone https://github.com/onedering/torsher-touch.git
 cd torsher-touch
-./gradlew :app:check :app:assemblePreview
+./gradlew :app:check :app:lintTvPreview :app:assemblePreview :app:assembleTvPreview
 ```
 
-В Windows используй `gradlew.bat`. Готовый файл находится в `app/build/outputs/apk/preview/app-preview.apk`. Отладка в Preview отключена. Для обновления поверх установленного приложения требуется та же подпись. Локальная сборка использует тестовый ключ среды сборки.
+В Windows используй `gradlew.bat`. Мобильный APK находится в `app/build/outputs/apk/preview/app-preview.apk`, телевизионный в `app/build/outputs/apk/tvPreview/app-tvPreview.apk`. Отладка в Preview отключена. Для обновления поверх установленного приложения требуется та же подпись. Локальная сборка использует тестовый ключ среды сборки.
 
 Для подписанной сборки `:app:assembleRelease` задай переменные `ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` и `ANDROID_KEY_PASSWORD`. Храни ключ и значения переменных за пределами репозитория.
 
 ## Локальные проверки
 
-При первом запуске Robolectric загружает среду Android 15 (API 35). Команды для целевых тестов, Chromium и контрольных замеров приведены в [AGENTS.md](AGENTS.md). Перед выпуском сверь версию и сертификат. Для публикации Preview в этом репозитории добавь запись в CHANGELOG.md, подписанный APK в downloads и контрольную сумму последней строкой downloads/SHA256SUMS.txt. После обновления main GitHub Actions проверяет SHA-256 и создаёт предварительный выпуск.
+При первом запуске Robolectric загружает среду Android 15 (API 35). Команды для целевых тестов, Chromium и контрольных замеров приведены в [AGENTS.md](AGENTS.md). Перед выпуском добавь запись в CHANGELOG.md, оба подписанных APK в downloads и две строки в конец downloads/SHA256SUMS.txt. Сначала укажи мобильный APK, затем телевизионный той же версии. Выполни `python3 tests/preview.py`. После обновления main GitHub Actions повторяет проверки и создаёт общий предварительный выпуск.
 
 ## Проверка на устройстве
 
