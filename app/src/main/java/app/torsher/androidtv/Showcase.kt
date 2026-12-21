@@ -8,6 +8,7 @@ import androidx.activity.ComponentActivity
 import android.graphics.Color
 import android.net.Uri
 import android.view.KeyEvent
+import android.webkit.CookieManager
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -16,7 +17,22 @@ import android.webkit.WebViewClient
 import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import java.net.URI
+import kotlin.coroutines.resume
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
+
+internal fun hasOwnerRefreshCookie(header: String?): Boolean {
+    val names = header.orEmpty().split(';').map { it.trim().substringBefore('=') }
+    return names.count { it.endsWith("_refresh_token") } == 1 &&
+        names.none { it.endsWith("_guest") || it.endsWith("_device_token") }
+}
 
 /**
  * Витрина сервера в WebView: переход верхнего уровня на origin сервера,
@@ -65,6 +81,8 @@ class Showcase(
         ))
     private val origin = originOf(base)
     private var reply: JavaScriptReplyProxy? = null
+    private val sessionRenewal = Mutex()
+    private var destroyed = false
 
     init {
         // DevTools через chrome://inspect — только в отладочной сборке
@@ -182,7 +200,63 @@ class Showcase(
         view.evaluateJavascript("window.touchResume && window.touchResume()", null)
     }
 
+    internal suspend fun renewHomeSession(): Boolean = withContext(Dispatchers.Main.immediate) {
+        sessionRenewal.withLock {
+            if (destroyed || tv) return@withLock false
+            val page = view.url ?: return@withLock false
+            val root = URI("$base/")
+            val current = serverPage(base, page) ?: return@withLock false
+            if (current.rawPath != root.rawPath || current.fragment?.substringBefore('?') in
+                setOf("/connect", "/profiles", "/guest/login")) return@withLock false
+            val refreshUrl = root.resolve("api/auth/refresh").toASCIIString()
+            val owner = withContext(Dispatchers.IO) {
+                hasOwnerRefreshCookie(CookieManager.getInstance().getCookie(refreshUrl))
+            }
+            if (!owner || destroyed || view.url != page) return@withLock false
+
+            // WebView owns the HttpOnly cookies. Probe first in case it already renewed the owner session.
+            val start = """
+                (() => {
+                    const refresh = new URL(${JSONObject.quote(refreshUrl)});
+                    if (location.origin !== refresh.origin || location.pathname !== ${JSONObject.quote(root.rawPath)} ||
+                        ['/connect', '/profiles', '/guest/login'].includes(location.hash.slice(1).split('?')[0])) return false;
+                    const controller = new AbortController();
+                    const state = window.touchHomeSessionRenewal = {controller, result: null};
+                    const timer = setTimeout(() => controller.abort(), 6000);
+                    const options = {credentials: 'same-origin', cache: 'no-store', redirect: 'error', signal: controller.signal};
+                    fetch(${JSONObject.quote(root.resolve("api/profiles").toASCIIString())}, options).then(response =>
+                        response.status === 401 ? fetch(refresh, {...options, method: 'POST'}) : response
+                    ).then(response => state.result = response.ok, () => state.result = false)
+                        .finally(() => clearTimeout(timer));
+                    return true;
+                })()
+            """.trimIndent()
+            try {
+                withTimeoutOrNull(7_000) {
+                    if (evaluate(start) != "true") return@withTimeoutOrNull false
+                    while (!destroyed && view.url == page) {
+                        when (evaluate("window.touchHomeSessionRenewal && window.touchHomeSessionRenewal.result")) {
+                            "true" -> return@withTimeoutOrNull true
+                            "false" -> return@withTimeoutOrNull false
+                        }
+                        delay(125)
+                    }
+                    false
+                } ?: false
+            } finally {
+                if (!destroyed && view.url == page) view.evaluateJavascript(
+                    "window.touchHomeSessionRenewal && window.touchHomeSessionRenewal.controller.abort()", null,
+                )
+            }
+        }
+    }
+
+    private suspend fun evaluate(script: String): String? = suspendCancellableCoroutine { result ->
+        view.evaluateJavascript(script) { result.resume(it) }
+    }
+
     fun destroy() {
+        destroyed = true
         trailers.cancel()
         view.destroy()
     }

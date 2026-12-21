@@ -1,6 +1,21 @@
 <resources>
+  <string name="player_fit">Fit</string>
+  <string name="player_fill">Fill</string>
+  <string name="player_stretch">Stretch</string>
   <string name="player_gestures">Swipe up and down</string>
   <string name="player_gestures_hint">Volume on the left, brightness on the right</string>
   <string name="player_volume_percent">Volume %1$d%%</string>
   <string name="player_brightness_percent">Brightness %1$d%%</string>
+  <string name="player_stats">Statistics</string>
+  <string name="player_copy">Copy summary</string>
+  <string name="player_copied">Summary copied</string>
+  <string name="player_controls">Controls</string>
+  <string name="player_direct">Direct</string>
+  <string name="player_buffer">Buffer ahead</string>
+  <string name="player_first_frame">First frame</string>
+  <string name="player_stalls">Buffering stalls</string>
+  <string name="player_rendered">Rendered frames</string>
+  <string name="player_dropped">Dropped frames</string>
+  <string name="player_seconds">%1$.1f s</string>
+  <string name="player_ms">%1$d ms</string>
 </resources>

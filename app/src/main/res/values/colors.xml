@@ -2,4 +2,5 @@
 <resources>
   <!-- Фон витрины, color-bg из @torsher/tokens -->
   <color name="background">#000000</color>
+  <color name="touch_icon_background">#111621</color>
 </resources>

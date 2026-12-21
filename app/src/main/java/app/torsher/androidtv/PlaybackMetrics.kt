@@ -5,11 +5,19 @@ import android.util.Log
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 
+internal data class VideoProgress(val positionMs: Long, val renderedFrames: Int, val droppedFrames: Int)
+internal data class PlaybackStats(
+    val hls: Boolean, val width: Int, val height: Int, val bufferMs: Long,
+    val firstFrameMs: Long?, val stalls: Int, val stallMs: Long, val video: VideoProgress?,
+)
+
 /** One local sample per Media3 load. All callbacks run on the player application looper. */
 internal class PlaybackMetrics(
-    hls: Boolean,
+    private val hls: Boolean,
     private val now: () -> Long = SystemClock::elapsedRealtime,
-    private val report: (String) -> Unit = { Log.i(TAG, it) },
+    private val report: ((String) -> Unit)? = if (BuildConfig.DEBUG || Log.isLoggable(TAG, Log.DEBUG)) {
+        { message -> Log.i(TAG, message) }
+    } else null,
 ) : Player.Listener {
     private val mode = if (hls) "hls" else "direct"
     private val startedAt = now()
@@ -22,6 +30,11 @@ internal class PlaybackMetrics(
     private var finished = false
     var firstFrameMs: Long? = null
         private set
+
+    fun snapshot(width: Int, height: Int, bufferMs: Long, video: VideoProgress?): PlaybackStats {
+        val openStallMs = if (firstFrameMs != null) bufferingAt?.let { now() - it } ?: 0L else 0L
+        return PlaybackStats(hls, width, height, bufferMs.coerceAtLeast(0L), firstFrameMs, stalls, stallMs + openStallMs, video)
+    }
 
     override fun onEvents(player: Player, events: Player.Events) {
         update(
@@ -57,7 +70,7 @@ internal class PlaybackMetrics(
     fun seekReady(requestedAtMs: Long) {
         if (finished) return
         val at = now()
-        report("mode=$mode event=seekReady seekMs=${at - requestedAtMs} fromLoadMs=${at - startedAt}")
+        report?.invoke("mode=$mode event=seekReady seekMs=${at - requestedAtMs} fromLoadMs=${at - startedAt}")
     }
 
     override fun onRenderedFirstFrame() {
@@ -66,21 +79,24 @@ internal class PlaybackMetrics(
         val at = now()
         endBuffering(at)
         firstFrameMs = at - startedAt
-        report("mode=$mode event=firstFrame firstFrameMs=$firstFrameMs startupBufferMs=$startupBufferMs")
+        report?.invoke("mode=$mode event=firstFrame firstFrameMs=$firstFrameMs startupBufferMs=$startupBufferMs")
     }
 
     override fun onPlayerError(error: PlaybackException) {
         finish(error = true)
     }
 
-    fun finish(error: Boolean = false) {
+    fun finish(error: Boolean = false, video: VideoProgress? = null) {
         if (finished) return
         finished = true
         endBuffering(now())
+        if (report == null) return
         val event = if (error) "error" else "release"
+        // Playback position stays on the device and is never part of the diagnostic log.
+        val frames = video?.let { " renderedFrames=${it.renderedFrames} droppedFrames=${it.droppedFrames}" }.orEmpty()
         report(
             "mode=$mode event=$event firstFrameMs=${firstFrameMs ?: "none"} " +
-                "startupBufferMs=$startupBufferMs stalls=$stalls stallMs=$stallMs",
+                "startupBufferMs=$startupBufferMs stalls=$stalls stallMs=$stallMs$frames",
         )
     }
 

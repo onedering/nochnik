@@ -14,21 +14,31 @@ DOWNLOADS = Path("downloads")
 BUILD = Path("app/build/outputs/apk")
 
 
+def release_filename(version, code, tv):
+    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
+        raise ValueError("Unexpected APK version")
+    major, minor, patch = map(int, version.split("."))
+    number = code % 100
+    expected = (major * 1000000 + minor * 1000 + patch) * 100 + number
+    if not number or expected != code:
+        raise ValueError("Unexpected APK version")
+    prefix = "Torsher-Touch-TV" if tv else "Torsher-Touch"
+    suffix = "" if number == 99 else f"-preview{number}"
+    return f"{prefix}-{version}{suffix}.apk"
+
+
 def identity(badging, filename):
     """Audit the merged APK, including permissions added by dependencies."""
     header = re.match(r"package: name='([^']+)' versionCode='(\d+)' versionName='([\d.]+)'", badging)
     if not header:
         raise ValueError("Missing APK identity")
-    package, code, version = header.groups()
+    package, raw_code, version = header.groups()
+    code = int(raw_code)
     tv = package == "local.torsher.touch.tv"
     if not tv and package != "local.torsher.touch":
         raise ValueError("Unexpected package")
-    prefix = "Torsher-Touch-TV" if tv else "Torsher-Touch"
-    major, minor, patch = map(int, version.split("."))
-    number = int(code) % 100
-    expected = (major * 1000000 + minor * 1000 + patch) * 100 + number
-    if not number or expected != int(code) or filename != f"{prefix}-{version}-preview{number}.apk":
-        raise ValueError("Unexpected Preview version")
+    if filename != release_filename(version, code, tv):
+        raise ValueError("Unexpected APK version")
     if "application-debuggable" in badging:
         raise ValueError("Debuggable APK")
     permissions = set(re.findall(r"^uses-permission[^:\n]*: name='([^']+)'", badging, re.M))
@@ -37,18 +47,18 @@ def identity(badging, filename):
     if "android.permission.INTERNET" not in permissions or permissions - allowed:
         raise ValueError(f"Review merged APK permissions: {sorted(permissions)}")
     sdk = dict(re.findall(r"^(sdkVersion|targetSdkVersion):'(\d+)'", badging, re.M))
-    return {"package": package, "versionName": version, "versionCode": int(code),
+    return {"package": package, "versionName": version, "versionCode": code,
             "minSdk": int(sdk["sdkVersion"]), "targetSdk": int(sdk["targetSdkVersion"]),
             "permissions": sorted(permissions)}
 
 
 def verify_preview(apk, digest):
     if sha256(apk.read_bytes()).hexdigest() != digest:
-        raise ValueError("Preview SHA-256 mismatch")
+        raise ValueError("APK SHA-256 mismatch")
     tools = Path(os.environ["ANDROID_HOME"]) / "build-tools/37.0.0"
     certs = subprocess.check_output([tools / "apksigner", "verify", "--print-certs", apk], text=True)
     if set(re.findall(r"certificate SHA-256 digest: ([0-9a-f]{64})", certs)) != {CERT}:
-        raise ValueError("Preview certificate changed")
+        raise ValueError("APK certificate changed")
     badging = subprocess.check_output([tools / "aapt", "dump", "badging", apk], text=True)
     return {**identity(badging, apk.name), "filename": apk.name, "apkSHA256": digest,
             "previewCertificateSHA256": CERT}
@@ -77,11 +87,10 @@ def candidate(build, entry, tv=False):
     metadata = json.loads((build / "output-metadata.json").read_text())
     element, = metadata["elements"]
     digest, filename = entry.split()
-    version = element["versionName"]
-    number = element["versionCode"] % 100
     package = "local.torsher.touch.tv" if tv else "local.torsher.touch"
-    prefix = "Torsher-Touch-TV" if tv else "Torsher-Touch"
-    if metadata["applicationId"] != package or filename != f"{prefix}-{version}-preview{number}.apk":
+    if metadata["applicationId"] != package or filename != release_filename(
+        element["versionName"], element["versionCode"], tv
+    ):
         raise ValueError(f"Manifest entry does not match the built {package} version")
     apk = DOWNLOADS / filename
     details = verify_preview(apk, digest)
@@ -100,7 +109,7 @@ def candidates(build=BUILD):
     phone_apk = candidate(build, mobile)
     tv_apk = candidate(build, tv, tv=True)
     if tv_apk.name != phone_apk.name.replace("Touch-", "Touch-TV-", 1):
-        raise ValueError("Both APKs must belong to the same Preview")
+        raise ValueError("Both APKs must belong to the same release")
     return phone_apk, tv_apk
 
 
@@ -108,7 +117,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--apk-root", type=Path, default=BUILD)
-    mode.add_argument("--review", type=Path, help="Print verified Preview APK details offline. No upload.")
+    mode.add_argument("--review", type=Path, help="Print verified APK details offline.")
     args = parser.parse_args()
     if args.review:
         print(json.dumps(review(args.review), indent=2))

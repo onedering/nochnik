@@ -77,7 +77,7 @@ internal fun PickCarousel(
             .graphicsLayer { translationX = offset },
         transitionSpec = {
             if (initialState == null) {
-                fadeIn(tween(EnterMillis)) togetherWith fadeOut(tween(EnterMillis))
+                fadeIn(tween(EnterMillis)) togetherWith fadeOut(snap(delayMillis = EnterMillis))
             } else {
                 slideInHorizontally(tween(EnterMillis)) { -direction * it } togetherWith
                     slideOutHorizontally(tween(EnterMillis)) { direction * it }

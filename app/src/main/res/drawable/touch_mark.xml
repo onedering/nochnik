@@ -1,7 +1,8 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <path android:strokeWidth="4" android:strokeColor="#FFCF64" android:fillColor="#171D2A"
-        android:pathData="M34,35 H74 Q82,35 82,43 V65 Q82,73 74,73 H34 Q26,73 26,65 V43 Q26,35 34,35 Z"/>
-    <path android:fillColor="#FFCF64" android:pathData="M46,43 L64,54 L46,65 Z"/>
-    <path android:fillColor="#FFF3D1" android:pathData="M71,54 a2,2 0,1 0,4 0 a2,2 0,1 0,-4 0"/>
+    <!-- The launcher tints alpha only. Keep the space around the play mark transparent. -->
+    <path android:strokeWidth="4.5" android:strokeColor="#F4BE4A"
+        android:pathData="M38,34 H70 Q81,34 81,45 V63 Q81,74 70,74 H38 Q27,74 27,63 V45 Q27,34 38,34 Z"/>
+    <path android:fillColor="#FFD577"
+        android:pathData="M46,44.7 Q46,41.2 49.2,43 L65.1,52 Q68.6,54 65.1,56 L49.2,65 Q46,66.8 46,63.3 Z"/>
 </vector>

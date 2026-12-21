@@ -23,7 +23,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
 @Composable
@@ -68,7 +67,9 @@ internal class NativeScreens(activity:android.content.Context, val api:NativeCat
     private var generation by mutableIntStateOf(0)
     private var active by mutableStateOf(false)
     private var refresh by mutableIntStateOf(0)
+    private var resume by mutableIntStateOf(0)
     private var refreshPending = false
+    internal val homeMix = HomeMix(api)
     val route get() = when(mode) {
         "all" -> "/"
         "library" -> "/library"
@@ -90,7 +91,7 @@ internal class NativeScreens(activity:android.content.Context, val api:NativeCat
                             NativeMine(api,mode,::open) { toWeb(route) }
                         }
                         else if (mode=="discover") key(refresh) { NativeDiscover(api,::open) { toWeb("/discover") } }
-                        else NativeHome(api, mode, ::select, ::open, refresh) { toWeb(route) }
+                        else NativeHome(api, mode, ::select, ::open, refresh, resume, homeMix) { toWeb(route) }
                       }
                     }
                     val id = stack.lastOrNull()
@@ -120,6 +121,10 @@ internal class NativeScreens(activity:android.content.Context, val api:NativeCat
     }
 
     fun refreshOnReturn() { refreshPending = true }
+
+    fun refreshHomeOnResume() {
+        if (active && stack.isEmpty() && homeScreenKey(mode) == "home") resume++
+    }
 
     fun clear() {
         history.clear()

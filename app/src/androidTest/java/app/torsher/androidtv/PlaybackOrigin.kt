@@ -11,13 +11,20 @@ import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
-/** Loopback only. The first four GETs for one fixture fail, beyond Media3's VOD default. */
-internal class PlaybackOrigin(private val files: File, private val unavailable: String) : Closeable {
+/** Loopback origin with one optional failure mode per test. */
+internal class PlaybackOrigin(
+    private val files: File,
+    private val unavailable: String? = null,
+    private val truncateSegmentAt: Int? = null,
+) : Closeable {
     private val listener = ServerSocket(0, 4, InetAddress.getByName("127.0.0.1"))
     @Volatile var failures = 0
         private set
     @Volatile var playlists = 0
         private set
+    @Volatile var segmentResumeOffset: Int? = null
+        private set
+    private var segmentTruncated = false
     private val worker = FutureTask {
         while (!listener.isClosed) {
             val client = try {
@@ -69,6 +76,17 @@ internal class PlaybackOrigin(private val files: File, private val unavailable: 
         val head = "HTTP/1.1 $status\r\nConnection: close\r\nCache-Control: no-store\r\n" +
             "Accept-Ranges: bytes\r\nContent-Type: $type\r\nContent-Length: $length\r\n\r\n"
         out.write(head.toByteArray(Charsets.US_ASCII))
+        if (name == "segment.ts" && truncateSegmentAt != null) {
+            if (!segmentTruncated) {
+                check(start == 0 && truncateSegmentAt in 1 until length)
+                // Leave Content-Length intact so the client sees a premature end of the body.
+                out.write(bytes, start, truncateSegmentAt)
+                client.shutdownOutput()
+                segmentTruncated = true
+                return
+            }
+            if (segmentResumeOffset == null) segmentResumeOffset = start
+        }
         out.write(bytes, start, length)
     }
 

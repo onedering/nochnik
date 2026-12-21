@@ -32,13 +32,19 @@ class DiscoverUiTest {
     private val details = AtomicInteger()
     private var opened = ""
 
-    private fun show(oneResult: Boolean = false, batchSize: Int = 1, gate: CompletableDeferred<Unit>? = null) {
+    private fun show(
+        oneResult: Boolean = false,
+        batchSize: Int = 1,
+        gate: CompletableDeferred<Unit>? = null,
+        gateRequest: Int = 1,
+        nextDetailsGate: CompletableDeferred<Unit>? = null,
+    ) {
         val api = NativeCatalog("https://media.example", jsonLoader = { url ->
             when (url.path) {
                 "/api/profiles" -> JSONObject("""{"selected":true,"currentId":"one","items":[{"id":"one","language":"ru-RU"}]}""")
                 "/api/catalog/discover" -> {
                     val request = calls.incrementAndGet()
-                    gate?.await()
+                    if (request == gateRequest) gate?.await()
                     val cards = (1..batchSize).joinToString(",") {
                         val id = if (oneResult) 1 else (request - 1) * batchSize + it
                         """{"id":"m$id","kind":"movie","title":"Choice $id"}"""
@@ -52,7 +58,7 @@ class DiscoverUiTest {
                     JSONObject("""{"items":[$cards]}""")
                 }
                 "/api/catalog/titles/m1", "/api/catalog/titles/m2", "/api/catalog/titles/m3" -> {
-                    details.incrementAndGet()
+                    if (details.incrementAndGet() == 2) nextDetailsGate?.await()
                     JSONObject("""{"overview":"About ${url.path.substringAfterLast('/')}"}""")
                 }
                 else -> JSONObject("""{"items":[],"total":0}""")
@@ -94,14 +100,65 @@ class DiscoverUiTest {
         assertEquals(bounds, compose.onNodeWithTag("discovery-pick").fetchSemanticsNode().boundsInRoot)
     }
 
+    @Test fun pendingNextCatalogKeepsTheCurrentCardInPlaceUntilReplacement() {
+        val gate = CompletableDeferred<Unit>()
+        show(gate = gate, gateRequest = 2)
+        awaitCard("About m1")
+        val pick = compose.onNodeWithTag("discovery-pick")
+        val bounds = pick.fetchSemanticsNode().boundsInRoot
+        pick.performTouchInput { swipeLeft() }
+        compose.waitUntil(5_000) { calls.get() == 2 }
+        compose.onNodeWithText("About m1").assertIsDisplayed()
+        compose.onNodeWithTag("pick-loading").assertDoesNotExist()
+        assertEquals(bounds, pick.fetchSemanticsNode().boundsInRoot)
+
+        gate.complete(Unit)
+        awaitCard("About m2")
+        compose.onNodeWithText("Choice 1").assertDoesNotExist()
+        compose.onNodeWithTag("pick-loading").assertDoesNotExist()
+        assertEquals(bounds, pick.fetchSemanticsNode().boundsInRoot)
+        assertEquals(2, details.get())
+    }
+
+    @Test fun preparedNextCardOpensWhileItsDetailsArePending() {
+        val gate = CompletableDeferred<Unit>()
+        show(batchSize = 3, nextDetailsGate = gate)
+        val pick = compose.onNodeWithTag("discovery-pick")
+        fun visibleChoice() = (1..3).singleOrNull {
+            compose.onAllNodesWithText("Choice $it").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.waitUntil(5_000) { visibleChoice() != null }
+        val first = checkNotNull(visibleChoice())
+        awaitCard("About m$first")
+
+        pick.performTouchInput { swipeLeft() }
+        compose.waitUntil(5_000) { details.get() == 2 && visibleChoice()?.let { it != first } == true }
+        val second = checkNotNull(visibleChoice())
+        compose.onNodeWithText("Choice $second").assertIsDisplayed()
+        compose.onNodeWithText("Подобрать ещё").assertIsDisplayed()
+        compose.onNodeWithTag("pick-loading").assertDoesNotExist()
+        assertEquals(1, calls.get())
+
+        pick.performTouchInput { swipeRight() }
+        awaitCard("About m$first")
+        gate.complete(Unit)
+        compose.onNodeWithText("Следующая карточка").performClick()
+        awaitCard("About m$second")
+        assertEquals(1, calls.get())
+        assertEquals(2, details.get())
+    }
+
     @Test fun twoPreparedSuggestionsNeedNoExtraCatalogFetchAndFiltersDiscardTheQueue() {
         show(batchSize = 3)
         val pick = compose.onNodeWithTag("discovery-pick")
         val seen = mutableSetOf<Int>()
         repeat(3) { i ->
             if (i > 0) pick.performTouchInput { swipeLeft() }
-            compose.waitUntil(5_000) { details.get() == i + 1 }
-            compose.waitForIdle()
+            compose.waitUntil(5_000) {
+                details.get() == i + 1 && (1..3).any {
+                    it !in seen && compose.onAllNodesWithText("About m$it").fetchSemanticsNodes().isNotEmpty()
+                }
+            }
             val id = (1..3).single { compose.onAllNodesWithText("Choice $it").fetchSemanticsNodes().isNotEmpty() }
             assertTrue(seen.add(id))
             compose.onNodeWithTag("pick-loading").assertDoesNotExist()
@@ -136,6 +193,10 @@ class DiscoverUiTest {
         awaitCard("About m1")
         compose.onNodeWithText("Choice 1").assertIsDisplayed()
         assertEquals("", opened)
+        pick.performTouchInput { swipeLeft() }
+        awaitCard("About m2")
+        pick.performTouchInput { swipeRight() }
+        awaitCard("About m1")
         assertEquals(2, calls.get())
         assertEquals(2, details.get())
 
@@ -183,10 +244,15 @@ class DiscoverUiTest {
     }
 
     @Test fun changingFormatClearsHistory() {
-        show()
+        val gate = CompletableDeferred<Unit>()
+        show(gate = gate, gateRequest = 2)
         awaitCard("About m1")
         compose.onNodeWithText("Фильмы").performClick()
         compose.onNodeWithText("Сериалы").performClick()
+        compose.waitUntil(5_000) { calls.get() == 2 }
+        compose.onNodeWithTag("pick-loading").assertIsDisplayed()
+        compose.onNodeWithText("Choice 1").assertDoesNotExist()
+        gate.complete(Unit)
         awaitCard("About m2")
         compose.onNodeWithTag("discovery-pick").performTouchInput { swipeRight() }
         compose.onNodeWithText("About m2").assertIsDisplayed()

@@ -8,9 +8,12 @@ import android.os.Build
 import android.util.Rational
 import android.view.SurfaceView
 import androidx.annotation.RequiresApi
+import kotlin.math.roundToInt
 
 /** A loaded video can be paused. Only live playback should follow the user Home. */
-internal class PlayerPip(private val activity: Activity, private val surface: SurfaceView) {
+internal class PlayerPip(
+    private val activity: Activity, private val surface: SurfaceView, private val sourceRatio: () -> Float?,
+) {
     private val supported = Build.VERSION.SDK_INT >= 26 &&
         activity.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
     private var running = false
@@ -60,10 +63,8 @@ internal class PlayerPip(private val activity: Activity, private val surface: Su
         if (Build.VERSION.SDK_INT >= 31) builder.setAutoEnterEnabled(running)
         if (surface.getGlobalVisibleRect(bounds) && !activity.isInPictureInPictureMode) {
             builder.setSourceRectHint(bounds)
-            val w = bounds.width()
-            val h = bounds.height()
-            val ratio = if (h > 0 && w.toFloat() / h in 0.43f..2.38f) Rational(w, h) else Rational(16, 9)
-            builder.setAspectRatio(ratio)
+            val ratio = sourceRatio() ?: (16f / 9f)
+            builder.setAspectRatio(Rational((ratio.coerceIn(0.43f, 2.38f) * 10_000).roundToInt(), 10_000))
         }
         return builder.build()
     }

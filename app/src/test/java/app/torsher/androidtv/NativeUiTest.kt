@@ -22,6 +22,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performImeAction
@@ -30,6 +31,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -72,7 +74,10 @@ class NativeUiTest {
                                "items":[{"id":"$active","title":"Title $active"}]}]}"""
                         )
                     }
-                    "/api/catalog/discover" -> items("Discover")
+                    "/api/catalog/discover" -> {
+                        val genre = uri.query.substringAfter("genre=", "").substringBefore('&')
+                        items(if (genre.isEmpty()) "Discover" else "Genre $genre")
+                    }
                     "/api/catalog/trending" -> items("Trending")
                     "/api/catalog/titles/1" -> JSONObject("""{"title":"Solaris","hasSources":true}""")
                     "/api/catalog/titles/1/extras" -> JSONObject()
@@ -168,6 +173,64 @@ class NativeUiTest {
         tab("Главное").assertIsSelected()
     }
 
+    @Test fun catalogGenreSendsIdAndCanBeCleared() {
+        showHome()
+        tab("Каталог").performClick()
+        awaitText("Discover")
+        compose.onNodeWithText("Анимация").performTouchInput { click() }
+        awaitText("Genre 16")
+        compose.onNodeWithText("Анимация").assertIsSelected()
+        compose.onNodeWithText("Все жанры").performClick()
+        awaitText("Discover")
+    }
+
+    @Test fun reselectAndPullEachRefreshHomeExactlyOnce() {
+        showHome()
+        awaitText("one-all")
+        val initial = loads.get()
+        tab("Главное").performClick()
+        compose.waitUntil(5_000) { loads.get() > initial }
+        awaitText("one-all")
+        compose.onNodeWithTag("home-pager").performTouchInput { swipeDown() }
+        compose.waitUntil(5_000) { loads.get() > initial + 1 }
+        awaitText("one-all")
+        assertEquals(initial + 2, loads.get())
+        tab("Главное").assertIsSelected()
+    }
+
+    @Config(qualifiers = "w800dp-h1280dp-port")
+    @Test fun pullRotatesTheHeroAndGenreWithoutDuplicatingTheOriginalRow() {
+        val api = NativeCatalog("https://example.invalid", jsonLoader = { url ->
+            when (url.path) {
+                "/api/profiles" -> JSONObject("""{"selected":true,"currentId":"a","items":[{"id":"a"}]}""")
+                "/api/home" -> JSONObject("""{"rows":[{"kind":"top10","name":"Top",
+                    "items":[{"id":"1","title":"A"},{"id":"2","title":"B"}]}]}""")
+                "/api/catalog/titles/1" -> JSONObject("""{"overview":"First hero"}""")
+                "/api/catalog/titles/2" -> JSONObject("""{"overview":"Second hero"}""")
+                "/api/catalog/discover" -> {
+                    val genre = url.query.substringAfter("genre=").substringBefore('&')
+                    JSONObject("""{"items":[{"id":"1","title":"Duplicate"},{"id":"$genre","title":"Genre $genre"}]}""")
+                }
+                else -> error(url.path)
+            }
+        })
+        val mix = HomeMix(api)
+        compose.setContent { NativeHome(api, "all", {}, {}, mix = mix) {} }
+        awaitText("First hero")
+        val before = homeTopics("all", mix.seed).first()
+        awaitText(before.label)
+        awaitText("Genre ${before.genre}")
+        compose.onNodeWithTag("home-pager").performTouchInput { swipeDown() }
+        awaitText("Second hero")
+        val after = homeTopics("all", mix.seed, 1).first()
+        awaitText(after.label)
+        awaitText("Genre ${after.genre}")
+        compose.onNodeWithText(before.label).assertDoesNotExist()
+        compose.onNodeWithText("Duplicate").assertDoesNotExist()
+        assertEquals(1, mix.round("all"))
+        assertEquals(0, mix.round("series"))
+    }
+
     @Test fun upperTabsSelectTheirOwnContent() {
         showHome()
         tab("Главное").assertIsSelected()
@@ -180,6 +243,56 @@ class NativeUiTest {
             tab(label).assertIsSelected()
             awaitText(content)
         }
+    }
+
+    @Config(qualifiers = "w412dp-h915dp-port")
+    @Test fun phoneHomeRetryShowsLoadingAndReloadsAfterOwnerSessionRenewal() {
+        val renewals = AtomicInteger()
+        val allowRenewal = CompletableDeferred<Unit>()
+        val reads = AtomicInteger()
+        val api = NativeCatalog("https://example.invalid", jsonLoader = { url ->
+            when (url.path) {
+                "/api/profiles" -> if (renewals.get() < 2) throw NativeCatalog.Failure(401) else
+                    JSONObject("""{"selected":true,"currentId":"two","items":[{"id":"one"},{"id":"two"}]}""")
+                "/api/guests/me" -> throw NativeCatalog.Failure(401)
+                "/api/home" -> {
+                    assertTrue("expectedProfileId=two" in url.query)
+                    reads.incrementAndGet()
+                    JSONObject("""{"rows":[{"kind":"continue","name":"Current profile",
+                        "items":[{"id":"two","title":"Recovered title"}]}]}""")
+                }
+                else -> error(url.path)
+            }
+        }, renewHomeSession = {
+            if (renewals.incrementAndGet() == 1) false else {
+                allowRenewal.await()
+                true
+            }
+        })
+        lateinit var pages: NativeScreens
+        compose.runOnIdle {
+            pages = NativeScreens(compose.activity, api, {}, {})
+            compose.activity.setContentView(pages.view)
+            pages.activate("all")
+            pages.view.visibility = View.VISIBLE
+        }
+
+        tab("Главное").assertIsSelected()
+        awaitText("Не удалось загрузить раздел")
+        compose.onNodeWithText("Открыть в витрине").assertIsDisplayed()
+        compose.onNodeWithText("Повторить").performTouchInput { click() }
+        awaitText("Загружаем подборки…")
+        compose.onNodeWithText("Не удалось загрузить раздел").assertDoesNotExist()
+        assertEquals(0, reads.get())
+        allowRenewal.complete(Unit)
+
+        awaitText("Recovered title")
+        tab("Главное").assertIsSelected()
+        compose.onNodeWithText("Повторить").assertDoesNotExist()
+        compose.runOnIdle { pages.refreshHomeOnResume() }
+        compose.waitForIdle()
+        assertEquals(2, renewals.get())
+        assertEquals(1, reads.get())
     }
 
     @Test fun partialCatalogKeepsPersonalRowsAndRetryCachesTheHeroWithThePage() {

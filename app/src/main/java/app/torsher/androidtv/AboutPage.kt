@@ -44,7 +44,19 @@ internal fun touchRelease(tag: String): TouchRelease? {
     return TouchRelease(tag, a.toInt(), b.toInt(), c.toInt(), p.toIntOrNull())
 }
 
-private fun latestTouchRelease(): TouchRelease? {
+internal fun installedTouchRelease(version: String, code: Int): TouchRelease? {
+    val number = code % 100
+    return touchRelease(if (number in 1..98) "$version-preview.$number" else version)
+}
+
+internal fun newestRelease(releases: JSONArray, allowPreviews: Boolean): TouchRelease? =
+    (0 until releases.length()).mapNotNull { i ->
+        val item = releases.optJSONObject(i) ?: return@mapNotNull null
+        if (item.optBoolean("draft") || (!allowPreviews && item.optBoolean("prerelease"))) return@mapNotNull null
+        touchRelease(item.optString("tag_name"))?.takeIf { allowPreviews || it.preview == null }
+    }.maxOrNull()
+
+private fun latestTouchRelease(allowPreviews: Boolean): TouchRelease? {
     val url = URL("https://api.github.com/repos/onedering/torsher-touch/releases?per_page=100")
     val connection = url.openConnection() as HttpsURLConnection
     return try {
@@ -56,10 +68,7 @@ private fun latestTouchRelease(): TouchRelease? {
         connection.setRequestProperty("User-Agent", "Torsher-Touch")
         if (connection.responseCode != 200) return null
         val releases = JSONArray(connection.inputStream.bufferedReader().use { it.readText() })
-        (0 until releases.length()).mapNotNull { i ->
-            val item = releases.getJSONObject(i)
-            if (item.optBoolean("draft")) null else touchRelease(item.optString("tag_name"))
-        }.maxOrNull()
+        newestRelease(releases, allowPreviews)
     } finally {
         connection.disconnect()
     }
@@ -124,11 +133,13 @@ class AboutPage @JvmOverloads constructor(activity: android.content.Context, clo
             compoundDrawablePadding = dp(10)
             setPadding(0, dp(18), 0, dp(4))
         })
-        val preview = BuildConfig.VERSION_CODE % 100
         val version = BuildConfig.VERSION_NAME
-        val current = touchRelease(if (preview == 0) version else "$version-preview.$preview")
+        val current = installedTouchRelease(version, BuildConfig.VERSION_CODE)
+        val allowPreviews = current?.preview != null
         page.addView(label(current?.label ?: version, 16f, muted))
-        val status = label("Проверка через GitHub включает предварительные сборки.", 14f, muted).apply {
+        val hint = if (allowPreviews) "Проверка через GitHub включает предварительные сборки."
+            else "Проверяются стабильные выпуски на GitHub."
+        val status = label(hint, 14f, muted).apply {
             setPadding(0, dp(18), 0, dp(6))
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
@@ -138,7 +149,7 @@ class AboutPage @JvmOverloads constructor(activity: android.content.Context, clo
             status.text = "Проверяем выпуски на GitHub…"
             request = findViewTreeLifecycleOwner()?.lifecycleScope?.launch {
                 val latest = withContext(Dispatchers.IO) {
-                    runCatching { latestTouchRelease() }.getOrNull()
+                    runCatching { latestTouchRelease(allowPreviews) }.getOrNull()
                 }
                 when {
                     latest == null || current == null -> status.text = "Не удалось проверить обновления. Попробуй позже."

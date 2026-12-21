@@ -4,7 +4,6 @@ import android.net.Uri
 import android.os.SystemClock
 import android.util.Log
 import android.view.SurfaceHolder
-import android.view.SurfaceView
 import androidx.activity.ComponentActivity
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
@@ -50,7 +49,17 @@ class PlaybackDeviceTest {
         }
     }
 
-    private fun withSurface(block: (ActivityScenario<ComponentActivity>, SurfaceView, File) -> Unit) {
+    @Test fun resumeHlsFromTheByteOffsetOfATruncatedResponse() = withSurface { scenario, surface, files ->
+        // The first 300 TS packets contain about four seconds of the 12-second fixture.
+        val cutoff = 300 * 188
+        PlaybackOrigin(files, truncateSegmentAt = cutoff).use { origin ->
+            play(scenario, surface, origin.uri("playlist.m3u8"), playBeforeSeekingThroughSeconds = 8.0)
+            assertEquals("First segment retry byte offset", cutoff, origin.segmentResumeOffset)
+            assertEquals(1, origin.playlists)
+        }
+    }
+
+    private fun withSurface(block: (ActivityScenario<ComponentActivity>, VideoSurface, File) -> Unit) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val assets = instrumentation.context.assets
         val directory = File(instrumentation.targetContext.cacheDir, "playback")
@@ -62,10 +71,10 @@ class PlaybackDeviceTest {
         }
 
         ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
-            lateinit var surface: SurfaceView
+            lateinit var surface: VideoSurface
             val created = CountDownLatch(1)
             scenario.onActivity { activity ->
-                surface = SurfaceView(activity)
+                surface = VideoSurface(activity)
                 surface.holder.addCallback(object : SurfaceHolder.Callback {
                     override fun surfaceCreated(holder: SurfaceHolder) = created.countDown()
                     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = Unit
@@ -80,9 +89,10 @@ class PlaybackDeviceTest {
 
     private fun play(
         scenario: ActivityScenario<ComponentActivity>,
-        surface: SurfaceView,
+        surface: VideoSurface,
         uri: Uri,
         playThroughSeconds: Double = 0.0,
+        playBeforeSeekingThroughSeconds: Double? = null,
     ) {
         val name = requireNotNull(uri.lastPathSegment)
         val hls = name.endsWith(".m3u8")
@@ -118,6 +128,12 @@ class PlaybackDeviceTest {
             }
             await("frame metadata") { !it.isNull("frameTime") }
             await("playback") { it.getBoolean("playing") && it.getDouble("time") >= 0.5 }
+            if (playBeforeSeekingThroughSeconds != null) {
+                await("playback through ${playBeforeSeekingThroughSeconds}s before seeking") {
+                    it.getBoolean("playing") && it.getDouble("time") >= playBeforeSeekingThroughSeconds &&
+                        it.optDouble("frameTime") >= playBeforeSeekingThroughSeconds
+                }
+            }
             var firstFrameMs = -1L
             scenario.onActivity {
                 firstFrameMs = checkNotNull(player.firstFrameMs) { "Missing rendered frame for $name" }

@@ -36,7 +36,8 @@ android {
         // 37 требует запрашивать доступ к локальной сети (ACCESS_LOCAL_NETWORK)
         targetSdk = 36
         versionName = productVersion
-        versionCode = versionCodeOf(productVersion) * 100 + 10
+        // Reserve 1..98 for previews so the stable build always updates in place.
+        versionCode = versionCodeOf(productVersion) * 100 + 99
     }
 
     signingConfigs {

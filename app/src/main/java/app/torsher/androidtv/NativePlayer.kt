@@ -7,7 +7,6 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.Gravity
 import android.view.SurfaceView
-import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.widget.FrameLayout
 import androidx.annotation.OptIn
@@ -35,10 +34,10 @@ import kotlin.math.roundToInt
  * OSD, дорожки, субтитры и прогресс остаются в вебе.
  */
 @OptIn(UnstableApi::class)
-class NativePlayer(
+internal class NativePlayer(
     private val context: Context,
     /** Поверхность под WebView; оболочка показывает её, пока плеер активен */
-    val surface: SurfaceView,
+    val surface: VideoSurface,
     private val send: (String) -> Unit,
     private val onActiveChanged: (Boolean) -> Unit,
     private val onPlaybackChanged: (Boolean) -> Unit = {},
@@ -46,6 +45,21 @@ class NativePlayer(
     private var player: ExoPlayer? = null
     private var metrics: PlaybackMetrics? = null
     internal val firstFrameMs: Long? get() = metrics?.firstFrameMs
+
+    // Sample on demand on Media3's application thread, never once per frame.
+    internal fun videoProgress(): VideoProgress? {
+        val exo = player ?: return null
+        val counters = exo.videoDecoderCounters ?: return null
+        counters.ensureUpdated()
+        return VideoProgress(exo.currentPosition, counters.renderedOutputBufferCount, counters.droppedBufferCount)
+    }
+
+    internal fun playbackStats(): PlaybackStats? {
+        val exo = player ?: return null
+        val size = exo.videoSize
+        return metrics?.snapshot(size.width, size.height, exo.totalBufferedDuration, videoProgress())
+    }
+
     private val listener = Listener()
     private val state = PlayerState()
     private val ticker = Handler(Looper.getMainLooper())
@@ -57,6 +71,23 @@ class NativePlayer(
     private var media = MediaLoad(null)
     private var sourceId: String? = null
     private var foreground = true
+    internal var scale = VideoScale.Fit
+        private set
+    private var inPip = false
+
+    internal fun changeScale(value: VideoScale) {
+        scale = value
+        surface.resize(if (inPip) VideoScale.Fit else scale)
+    }
+
+    internal fun pictureInPicture(small: Boolean) {
+        inPip = small
+        surface.resize(if (inPip) VideoScale.Fit else scale)
+    }
+
+    internal fun sourceAspectRatio(): Float? = player?.videoSize?.let { size ->
+        if (size.width > 0 && size.height > 0) size.width * size.pixelWidthHeightRatio / size.height else null
+    }
 
     private val tick = object : Runnable {
         override fun run() {
@@ -81,9 +112,7 @@ class NativePlayer(
     private fun load(command: PlayerCommand.Load) {
         val wasActive = player != null
         disposePlayer()
-        if (BuildConfig.DEBUG || Log.isLoggable(PlaybackMetrics.TAG, Log.DEBUG)) {
-            metrics = PlaybackMetrics(command.hls)
-        }
+        metrics = PlaybackMetrics(command.hls)
         metadataSent = false
         pendingSeek = null
         queuedSeek = null
@@ -204,7 +233,8 @@ class NativePlayer(
         media = MediaLoad(null)
         state.reset()
         sourceId = null
-        surface.layoutParams = FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)
+        scale = VideoScale.Fit
+        surface.resize(VideoScale.Fit, VideoSize.UNKNOWN)
         onActiveChanged(false)
     }
 
@@ -215,7 +245,7 @@ class NativePlayer(
         exo.removeListener(listener)
         metrics?.let {
             exo.removeListener(it)
-            it.finish()
+            it.finish(video = videoProgress())
         }
         metrics = null
         player = null
@@ -226,30 +256,6 @@ class NativePlayer(
         exo.release()
         val elapsed = SystemClock.elapsedRealtime() - started
         if (elapsed >= 500) Log.w(PlaybackMetrics.TAG, "Slow decoder release: $elapsed ms")
-    }
-
-    /**
-     * Кадр вписывается в экран с сохранением пропорций, как `object-fit:
-     * contain` у `<video>`: поверхность встаёт по центру, поля остаются чёрными.
-     */
-    fun onBoundsChanged() {
-        player?.videoSize?.let(::fit)
-    }
-
-    private fun fit(size: VideoSize) {
-        val parent = surface.parent as? View ?: return
-        if (size.width == 0 || size.height == 0 || parent.width == 0 || parent.height == 0) return
-
-        val availableWidth = parent.width - parent.paddingLeft - parent.paddingRight
-        val availableHeight = parent.height - parent.paddingTop - parent.paddingBottom
-        if (availableWidth <= 0 || availableHeight <= 0) return
-        val (width, height) = containSize(
-            size.width * size.pixelWidthHeightRatio,
-            size.height.toFloat(),
-            availableWidth,
-            availableHeight,
-        )
-        surface.layoutParams = FrameLayout.LayoutParams(width, height, Gravity.CENTER)
     }
 
     /** Свернули приложение: видео встаёт на паузу, витрина узнаёт об этом событием */
@@ -381,7 +387,7 @@ class NativePlayer(
         }
 
         override fun onVideoSizeChanged(videoSize: VideoSize) {
-            fit(videoSize)
+            surface.resize(if (inPip) VideoScale.Fit else scale, videoSize)
         }
 
         override fun onRenderedFirstFrame() {
@@ -434,10 +440,48 @@ internal class PendingSeek(
 internal fun playbackTracks(current: TrackSelectionParameters): TrackSelectionParameters =
     current.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
 
-/** Размер кадра, вписанного в контейнер без обрезки */
-fun containSize(videoWidth: Float, videoHeight: Float, boxWidth: Int, boxHeight: Int): Pair<Int, Int> {
+/** Measure before layout so rotation and PiP don't request a second layout pass. */
+internal class VideoSurface(context: Context) : SurfaceView(context) {
+    private var video = VideoSize.UNKNOWN
+    private var scale = VideoScale.Fit
+
+    init {
+        layoutParams = FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT, Gravity.CENTER)
+    }
+
+    fun resize(mode: VideoScale, size: VideoSize = video) {
+        if (video == size && scale == mode) return
+        scale = mode
+        video = size
+        requestLayout()
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val w = MeasureSpec.getSize(widthMeasureSpec)
+        val h = MeasureSpec.getSize(heightMeasureSpec)
+        if (w == 0 || h == 0 || video.width == 0 || video.height == 0) {
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+            return
+        }
+        val (width, height) = videoSurfaceSize(video.width * video.pixelWidthHeightRatio, video.height.toFloat(), w, h, scale)
+        super.onMeasure(
+            MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
+            MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY),
+        )
+    }
+}
+
+internal enum class VideoScale(val label: Int) {
+    Fit(R.string.player_fit), Fill(R.string.player_fill), Stretch(R.string.player_stretch),
+}
+
+internal fun videoSurfaceSize(
+    videoWidth: Float, videoHeight: Float, boxWidth: Int, boxHeight: Int, scale: VideoScale = VideoScale.Fit,
+): Pair<Int, Int> {
+    if (scale == VideoScale.Stretch) return boxWidth to boxHeight
     val video = videoWidth / videoHeight
     val box = boxWidth.toFloat() / boxHeight
-    return if (video > box) boxWidth to (boxWidth / video).roundToInt()
-    else (boxHeight * video).roundToInt() to boxHeight
+    val matchWidth = if (scale == VideoScale.Fit) video > box else video < box
+    return if (matchWidth) boxWidth to (boxWidth / video).roundToInt().coerceAtLeast(1)
+    else (boxHeight * video).roundToInt().coerceAtLeast(1) to boxHeight
 }

@@ -43,6 +43,7 @@ internal fun previewPath(path: String): String? {
 class NativeCatalog internal constructor(
     val base: String,
     private val jsonLoader: (suspend (URI) -> JSONObject)? = null,
+    private val renewHomeSession: suspend () -> Boolean = { false },
     private val cookieFor: (String) -> String? = { CookieManager.getInstance().getCookie(it) }
 ) {
     private fun encode(value: String) = URLEncoder.encode(value,"UTF-8").replace("+","%20")
@@ -67,12 +68,14 @@ class NativeCatalog internal constructor(
         val ageLimit: Int? = null, val name: String = "",
     )
     internal class Home(val viewer: Viewer, val payload: JSONObject) {
+        val extras = HomeCollections()
         // Keep only the visible hero fields for the lifetime of this profile's home page.
         var hero: Hero? = null
     }
     internal data class Hero(val id: String, val picture: String, val overview: String)
     private data class CachedHome(val page: Home, val expires: Long)
     private val homes = mutableMapOf<String, CachedHome>()
+    private val homeRefreshes = mutableMapOf<String, Long>()
     private data class CachedFeed(val viewer: Viewer, val rows: List<DiscoveryShelf>, val expires: Long)
     private val feedLock = Mutex()
     private var feed: CachedFeed? = null
@@ -91,6 +94,12 @@ class NativeCatalog internal constructor(
             feed = CachedFeed(active, result, System.nanoTime() + 60_000_000_000L)
         }
         result
+    }
+
+    @Synchronized
+    internal fun invalidateHome(mode: String) {
+        homes.remove(mode)
+        homeRefreshes[mode] = (homeRefreshes[mode] ?: 0L) + 1
     }
 
     /** Playback changes resume positions but does not invalidate artwork. */
@@ -278,36 +287,57 @@ class NativeCatalog internal constructor(
             version, guest, ageLimit, (current.opt("name") as? String).orEmpty())
     }
 
-    internal suspend fun home(mode: String, reads: MineReads = MineReads()): Home {
+    internal suspend fun home(mode: String, reads: MineReads = MineReads(), fresh: Boolean = false): Home {
         require(mode in setOf("all", "movies", "series", "library"))
         val version = epoch.get()
-        val active = reads.read { checkEpoch(version); viewer() }
         val revision = synchronized(this) {
             checkEpoch(version)
-            homes[mode]?.takeIf {
-                it.page.viewer == active && it.expires > SystemClock.elapsedRealtime()
-            }?.let { return it.page }
-            rowVersion
+            if (fresh) invalidateHome(mode)
+            homeRefreshes[mode] to rowVersion
         }
-        // /home validates this pair before returning personal rows. It need not echo the ID.
-        val params = mapOf(
-            "mode" to mode, "language" to active.language,
-            "personalContinue" to "1", "expectedProfileId" to active.id,
-        )
-        val payload = reads.read {
+        fun checkRevision() {
             checkEpoch(version)
-            get("/api/home", params)
-        }
-        payload.getJSONArray("rows")
-        val page = Home(active, payload)
-        synchronized(this) {
-            checkEpoch(version)
-            if (revision != rowVersion) throw CancellationException("Playback changed")
-            if (payload.isNull("catalogError")) {
-                homes[mode] = CachedHome(page, SystemClock.elapsedRealtime() + 30_000)
+            if (revision.first != homeRefreshes[mode] || revision.second != rowVersion) {
+                throw CancellationException("Home rows invalidated")
             }
         }
-        return page
+        suspend fun load(bypassCache: Boolean): Home {
+            val active = reads.read { checkEpoch(version); viewer() }
+            synchronized(this) {
+                checkRevision()
+                if (!bypassCache) homes[mode]?.takeIf {
+                    it.page.viewer == active && it.expires > SystemClock.elapsedRealtime()
+                }?.let { return it.page }
+            }
+            // /home validates this pair before returning personal rows. It need not echo the ID.
+            val params = mapOf(
+                "mode" to mode, "language" to active.language,
+                "personalContinue" to "1", "expectedProfileId" to active.id,
+            )
+            val payload = reads.read {
+                checkEpoch(version)
+                get("/api/home", params)
+            }
+            payload.getJSONArray("rows")
+            if (bypassCache && reads.read { checkEpoch(version); viewer() } != active) throw Failure(409)
+            currentCoroutineContext().ensureActive()
+            val page = Home(active, payload)
+            synchronized(this) {
+                checkRevision()
+                if (payload.isNull("catalogError")) {
+                    homes[mode] = CachedHome(page, SystemClock.elapsedRealtime() + 30_000)
+                }
+            }
+            return page
+        }
+        try {
+            return load(fresh)
+        } catch (e: Failure) {
+            // Re-read the selected viewer once after a conflict or owner session renewal.
+            synchronized(this) { checkRevision() }
+            if (e.status != 409 && (e.status != 401 || !renewHomeSession())) throw e
+            return load(bypassCache = true)
+        }
     }
 
     suspend fun search(query: String): List<JSONObject> {
@@ -321,7 +351,7 @@ class NativeCatalog internal constructor(
     /** A null query opens the catalog. An empty search shows trending titles. */
     internal suspend fun grid(
         query: String?, type: String = "movies", page: Int = 1, previous: Viewer? = null,
-        reads: MineReads = MineReads(),
+        reads: MineReads = MineReads(), genre: String? = null,
     ): GridPage {
         val version = previous?.epoch ?: epoch.get()
         val active = previous ?: reads.read { checkEpoch(version); viewer() }
@@ -329,9 +359,13 @@ class NativeCatalog internal constructor(
         val response = reads.read {
             checkEpoch(version)
             when {
-                query == null -> get("/api/catalog/discover", language + mapOf(
-                    "type" to type, "sort" to "popularity", "page" to page.toString(),
-                ))
+                query == null -> get("/api/catalog/discover", buildMap {
+                    putAll(language)
+                    put("type", type)
+                    put("sort", "popularity")
+                    put("page", page.toString())
+                    if (genre != null) put("genre", genre)
+                })
                 query.isEmpty() -> get("/api/catalog/trending", language)
                 else -> get("/api/catalog/search", language + ("query" to query))
             }

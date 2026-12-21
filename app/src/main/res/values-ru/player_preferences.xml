@@ -1,6 +1,21 @@
 <resources>
+  <string name="player_fit">Вписать</string>
+  <string name="player_fill">Заполнить</string>
+  <string name="player_stretch">Растянуть</string>
   <string name="player_gestures">Свайпы вверх и вниз</string>
   <string name="player_gestures_hint">Слева — громкость, справа — яркость</string>
   <string name="player_volume_percent">Громкость %1$d%%</string>
   <string name="player_brightness_percent">Яркость %1$d%%</string>
+  <string name="player_stats">Статистика</string>
+  <string name="player_copy">Скопировать сводку</string>
+  <string name="player_copied">Сводка скопирована</string>
+  <string name="player_controls">Управление</string>
+  <string name="player_direct">Прямой поток</string>
+  <string name="player_buffer">Запас в буфере</string>
+  <string name="player_first_frame">Первый кадр</string>
+  <string name="player_stalls">Остановки</string>
+  <string name="player_rendered">Выведено кадров</string>
+  <string name="player_dropped">Пропущено кадров</string>
+  <string name="player_seconds">%1$.1f с</string>
+  <string name="player_ms">%1$d мс</string>
 </resources>

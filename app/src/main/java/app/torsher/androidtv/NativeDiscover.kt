@@ -22,6 +22,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import java.util.Calendar
 
@@ -56,10 +59,14 @@ internal suspend fun optionalData(load: suspend () -> JSONObject): JSONObject? =
     null
 }
 
-internal data class DiscoveryPick(val card: JSONObject, val info: JSONObject?) {
+internal data class DiscoveryPick(
+    val card: JSONObject,
+    val info: JSONObject?,
+    private val initialImage: String? = null,
+) {
     val id get() = card.getString("id")
     fun field(key: String) = info?.valueOfField(key).orEmpty().ifBlank { card.valueOfField(key) }
-    val image get() = field("backdrop").ifBlank { field("poster") }
+    val image get() = initialImage ?: field("backdrop").ifBlank { field("poster") }
 }
 
 internal suspend fun NativeCatalog.randomPick(params: Map<String, String>, previous: String) =
@@ -167,8 +174,10 @@ fun NativeDiscover(api: NativeCatalog, open: (String) -> Unit, fallback: () -> U
             "genre" to genre, "decade" to decade, "rating" to rating).filterValues { it.isNotBlank() }
     }
     var history by remember(api, viewer, filters) { mutableStateOf(emptyList<DiscoveryPick>()) }
+    var cursor by remember(api, viewer, filters) { mutableIntStateOf(-1) }
     var upcoming by remember(api, viewer, filters) { mutableStateOf(emptyList<DiscoveryPick>()) }
-    val result = history.lastOrNull()
+    var previews by remember(api, viewer, filters) { mutableStateOf(emptyList<DiscoveryPick>()) }
+    val result = history.getOrNull(cursor)
     var returning by remember(viewer, filters) { mutableStateOf(false) }
     var message by remember(viewer, filters, round) { mutableStateOf("") }
     var loading by remember(viewer, filters, round) { mutableStateOf(true) }
@@ -208,9 +217,9 @@ fun NativeDiscover(api: NativeCatalog, open: (String) -> Unit, fallback: () -> U
             else genreFailed = true
         }
     }
-    LaunchedEffect(api, user, upcoming) {
+    LaunchedEffect(api, user, previews) {
         if (user == null) return@LaunchedEffect
-        for (candidate in upcoming) {
+        for (candidate in previews) {
             val small = previewPath(candidate.image) ?: continue
             api.checkEpoch(user.epoch)
             api.image(small)
@@ -220,6 +229,7 @@ fun NativeDiscover(api: NativeCatalog, open: (String) -> Unit, fallback: () -> U
         if (user == null) return@LaunchedEffect
         try {
             val lastId = result?.id.orEmpty()
+            val prepared = upcoming.isNotEmpty()
             val batch = upcoming.ifEmpty { api.randomPicks(filters, lastId, history.mapTo(mutableSetOf()) { it.id }) }
             api.checkEpoch(user.epoch)
             val pick = batch.firstOrNull()
@@ -227,14 +237,30 @@ fun NativeDiscover(api: NativeCatalog, open: (String) -> Unit, fallback: () -> U
                 message = "Ничего не нашлось. Попробуй изменить фильтры."
             } else if (pick.id == lastId) {
                 message = "Других вариантов пока нет."
-            } else {
-                returning = false
+            } else coroutineScope {
+                if (!prepared) previews = batch.drop(1)
+                val details = async { optionalData { api.title(pick.id, user) } }
+                var selected: DiscoveryPick = pick
+                withTimeoutOrNull(EnterMillis.toLong()) {
+                    if (!prepared && selected.image.isBlank()) {
+                        selected = DiscoveryPick(pick.card, details.await())
+                    }
+                    val small = previewPath(selected.image)
+                    if (small != null && api.cachedImage(selected.image) == null && api.cachedImage(small) == null) {
+                        // Keep the request alive after the display deadline. Art shares its cache and lock.
+                        this@coroutineScope.async { api.image(small) }.await()
+                    }
+                }
+                api.checkEpoch(user.epoch)
                 upcoming = batch.drop(1)
-                history = history.takeLast(9) + pick
+                returning = false
+                history = history.take(cursor + 1).takeLast(14) + selected
+                cursor = history.lastIndex
                 loading = false
-                val details = optionalData { api.title(pick.id, user) }
-                if (details != null && history.lastOrNull() === pick) {
-                    history = history.dropLast(1) + pick.copy(info = details)
+                val info = details.await()
+                if (info != null && selected.info == null && history.lastOrNull() === selected) {
+                    history = history.dropLast(1) +
+                        selected.copy(info = info, initialImage = selected.image.takeIf(String::isNotBlank))
                 }
             }
         } catch (e: CancellationException) {
@@ -251,6 +277,11 @@ fun NativeDiscover(api: NativeCatalog, open: (String) -> Unit, fallback: () -> U
     fun next() {
         if (!ready || loading) return
         returning = false
+        if (cursor < history.lastIndex) {
+            cursor++
+            message = ""
+            return
+        }
         loading = true
         round++
     }
@@ -291,6 +322,7 @@ fun NativeDiscover(api: NativeCatalog, open: (String) -> Unit, fallback: () -> U
                 val text = when {
                     blocked -> "Повторить"
                     loading -> "Ищем в каталоге…"
+                    cursor < history.lastIndex -> "Следующая карточка"
                     result != null -> "Подобрать ещё"
                     else -> "Подобрать случайно"
                 }
@@ -301,17 +333,18 @@ fun NativeDiscover(api: NativeCatalog, open: (String) -> Unit, fallback: () -> U
     val recommendation: @Composable (Modifier) -> Unit = { modifier ->
         Box(modifier.clip(RoundedCornerShape(20.dp)).background(Palette.surface),
             contentAlignment = Alignment.Center) {
-            val current = result.takeUnless { loading && upcoming.isEmpty() }
-            if (!blocked && (loading || current != null)) {
-                PickCarousel(current, ready, history.size > 1, returning, ::next, previous = {
-                    if (!loading && history.size > 1) {
-                        returning = true
-                        history = history.dropLast(1)
-                        message = ""
-                    }
-                }) { card ->
-                    PickResult(api, card) { id ->
-                        if (!loading && history.lastOrNull()?.id == id) open(id)
+            if (!blocked && (loading || result != null)) {
+                key(api, viewer, filters) {
+                    PickCarousel(result, ready, cursor > 0, returning, ::next, previous = {
+                        if (!loading && cursor > 0) {
+                            returning = true
+                            cursor--
+                            message = ""
+                        }
+                    }) { card ->
+                        PickResult(api, card) { id ->
+                            if (!loading && history.getOrNull(cursor)?.id == id) open(id)
+                        }
                     }
                 }
                 if (message.isNotBlank()) {

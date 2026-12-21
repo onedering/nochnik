@@ -4,7 +4,6 @@ import android.graphics.Color
 import android.widget.LinearLayout
 import android.os.Bundle
 import android.view.MotionEvent
-import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.WindowManager
@@ -337,6 +336,7 @@ class MainActivity : ComponentActivity() {
                 else -> null
             }
             if (mode != null && !autoNative) {
+                if (action == TouchAction.Home) native?.homeMix?.shuffle("all")
                 displayNative(mode, fromProfile)
                 underProfile = false
                 return
@@ -386,6 +386,7 @@ class MainActivity : ComponentActivity() {
     private val screen = mutableStateOf<ShellScreen>(ShellScreen.Address(""))
 
     private lateinit var root: FrameLayout
+    private lateinit var controlsLayer: FrameLayout
     private lateinit var shell: ComposeView
     internal lateinit var player: NativePlayer
         private set
@@ -401,6 +402,7 @@ class MainActivity : ComponentActivity() {
 
         addOnPictureInPictureModeChangedListener { info ->
             val small = info.isInPictureInPictureMode
+            player.pictureInPicture(small)
             pip.modeChanged(small)
             if (small) adjustments?.reset()
             menu.dismiss()
@@ -408,7 +410,6 @@ class MainActivity : ComponentActivity() {
                 "document.documentElement.classList.toggle('tt-pip', $small)", null
             )
             if (!small) systemBars(playing)
-            root.post { player.onBoundsChanged() }
         }
         shell = ComposeView(this).apply {
             setContent {
@@ -421,8 +422,8 @@ class MainActivity : ComponentActivity() {
             }
         }
         // Видео рисуется под витриной: поверхность — нижний слой окна
-        val surface = SurfaceView(this).apply { visibility = View.GONE }
-        pip = PlayerPip(this, surface)
+        val surface = VideoSurface(this).apply { visibility = View.GONE }
+        pip = PlayerPip(this, surface) { player.sourceAspectRatio() }
         player = NativePlayer(
             this,
             surface,
@@ -454,13 +455,14 @@ class MainActivity : ComponentActivity() {
                 showcase?.setTransparent(active)
             },
         )
-        root = FrameLayout(this).apply {
+        controlsLayer = FrameLayout(this).apply {
             fitDevice()
-            addView(surface, MATCH_PARENT, MATCH_PARENT)
             addView(shell, MATCH_PARENT, MATCH_PARENT)
         }
-        root.addOnLayoutChangeListener { _, _, _, right, bottom, _, _, oldRight, oldBottom ->
-            if (right != oldRight || bottom != oldBottom) player.onBoundsChanged()
+        // The picture can extend behind the camera cutout. Keep touch targets inside safe insets.
+        root = FrameLayout(this).apply {
+            addView(surface)
+            addView(controlsLayer, MATCH_PARENT, MATCH_PARENT)
         }
         setContentView(root)
         applyTheme()
@@ -526,6 +528,7 @@ class MainActivity : ComponentActivity() {
         backgroundPaused = false
         systemBars(playing)
         showcase?.resume()
+        if (showingNative && !playing) native?.refreshHomeOnResume()
         player.resumeToForeground()
     }
 
@@ -589,7 +592,8 @@ class MainActivity : ComponentActivity() {
         underProfile = false
         returnToNative = false
         webHomeRequested = false
-        val pages = NativeScreens(this, NativeCatalog(base), ::serverScreen, nav::update, titleReady = { ready }) {
+        val api = NativeCatalog(base, renewHomeSession = opened::renewHomeSession)
+        val pages = NativeScreens(this, api, ::serverScreen, nav::update, titleReady = { ready }) {
             selectAction(TouchAction.Profile)
         }
         native = pages
@@ -602,8 +606,8 @@ class MainActivity : ComponentActivity() {
             addView(layers.view, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
             addView(nav, MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         }
-        root.addView(content, MATCH_PARENT, MATCH_PARENT)
-        root.addView(menu, MATCH_PARENT, MATCH_PARENT)
+        controlsLayer.addView(content, MATCH_PARENT, MATCH_PARENT)
+        controlsLayer.addView(menu, MATCH_PARENT, MATCH_PARENT)
         shell.visibility = View.GONE
         opened.load()
     }
@@ -621,7 +625,7 @@ class MainActivity : ComponentActivity() {
         mineRoute = "/mine"
         showcase = null
         keepScreenOn(false)
-        root.removeView(menu)
+        controlsLayer.removeView(menu)
         native?.view?.disposeComposition()
         native?.api?.clear()
         native = null
@@ -630,7 +634,7 @@ class MainActivity : ComponentActivity() {
         stage?.view?.removeAllViews()
         stage = null
         content.removeAllViews()
-        root.removeView(content)
+        controlsLayer.removeView(content)
         opened.destroy()
         shell.visibility = View.VISIBLE
     }
@@ -644,7 +648,9 @@ class MainActivity : ComponentActivity() {
         override fun onMessage(message: ShowcaseMessage) {
             when (message) {
                 ShowcaseMessage.Ready -> Unit
-                ShowcaseMessage.PlayerMenu -> if (playing && !isInPictureInPictureMode) menu.show()
+                ShowcaseMessage.PlayerMenu -> if (playing && !isInPictureInPictureMode) {
+                    menu.show(player::playbackStats, player.scale, player::changeScale)
+                }
                 ShowcaseMessage.BackUnhandled -> if (returnToNative && !playing) displayNative() else finish()
                 ShowcaseMessage.ChangeServer -> showAddress()
                 is ShowcaseMessage.KeepScreenOn -> keepScreenOn(message.on)
@@ -711,7 +717,7 @@ class MainActivity : ComponentActivity() {
         override fun handleOnBackPressed() {
             val opened = showcase
             when {
-                menu.isOpen -> menu.dismiss()
+                menu.isOpen -> menu.back()
                 stage?.waiting == true -> displayNative()
                 about != null -> selectAction(TouchAction.Profile)
                 admin != null -> admin?.back()

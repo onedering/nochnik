@@ -1,4 +1,4 @@
-name: Android CI and Preview
+name: Android CI and Releases
 on:
   pull_request:
     branches: [main]
@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: Publish the signed Preview from the manifest on main
+        description: Publish the signed release from the manifest on main
         type: boolean
         default: false
 
@@ -69,6 +69,8 @@ jobs:
           python3 tests/player.py "$TORSHER_CSS"
           python3 tests/recovery.py
           if [[ -f tests/appearance.py ]]; then python3 tests/appearance.py "$TORSHER_CSS"; fi
+      - name: Test stable and preview packaging
+        run: python3 -B tests/test_preview.py
       - name: Test, check licenses, lint and build mobile and TV
         run: ./gradlew :app:check :app:lintTvPreview :app:assemblePreview :app:assembleTvPreview --continue
       - name: Verify both APKs and select the mobile emulator build
@@ -143,7 +145,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Verify the APK checksum and publish the new preview
+      - name: Verify the APK checksums and publish the release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: onedering/torsher-touch
@@ -155,11 +157,18 @@ jobs:
           tail -n 2 manifest > SHA256SUMS.txt
           read -r sha apk extra < SHA256SUMS.txt
           [[ "$sha" =~ ^[0-9a-f]{64}$ && -z "$extra" ]]
-          [[ "$apk" =~ ^Torsher-Touch-([0-9]+\.[0-9]+\.[0-9]+)-preview([0-9]+)\.apk$ ]]
+          [[ "$apk" =~ ^Torsher-Touch-([0-9]+\.[0-9]+\.[0-9]+)(-preview([1-9]|[1-8][0-9]|9[0-8]))?\.apk$ ]]
           version="${BASH_REMATCH[1]}"
-          number="${BASH_REMATCH[2]}"
-          tag="v$version-preview.$number"
-          tv="Torsher-Touch-TV-$version-preview$number.apk"
+          number="${BASH_REMATCH[3]:-}"
+          tag="v$version"
+          title="Torsher Touch $version"
+          flags=(--latest)
+          if [[ -n "$number" ]]; then
+            tag+="-preview.$number"
+            title+=" Preview $number"
+            flags=(--prerelease)
+          fi
+          tv="${apk/Torsher-Touch-/Torsher-Touch-TV-}"
           read -r tv_sha tv_file extra < <(tail -n 1 SHA256SUMS.txt)
           [[ "$tv_sha" =~ ^[0-9a-f]{64}$ && "$tv_file" == "$tv" && -z "$extra" ]]
           curl -fsSL --retry 3 "$base/downloads/$apk" -o "$apk"
@@ -168,5 +177,7 @@ jobs:
           curl -fsSL --retry 3 "$base/CHANGELOG.md" -o changelog
           awk -v tag="/tag/$tag)" '/^## / { if (printing) exit; printing=index($0,tag)>0; next } printing' changelog > notes
           grep -q '^-' notes
-          gh release create "$tag" "$apk" "$tv" SHA256SUMS.txt --target "$REV" --prerelease \
-            --title "Torsher Touch $version Preview $number" --notes-file notes
+          grep -Fxq '### Русский' notes
+          grep -Fxq '### English' notes
+          gh release create "$tag" "$apk" "$tv" SHA256SUMS.txt --target "$REV" "${flags[@]}" \
+            --title "$title" --notes-file notes

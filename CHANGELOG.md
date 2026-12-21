@@ -1,5 +1,23 @@
 # История изменений
 
+## [1.11.0](https://github.com/onedering/torsher-touch/releases/tag/v1.11.0) · 21 декабря 2026
+
+### Русский
+
+- **Обновление с Preview 10.** Установи APK своего устройства поверх предыдущей версии. Для телефона и планшета выбери Torsher-Touch, для Android TV выбери Torsher-Touch-TV. У обоих пакетов сохранены прежние тестовые сертификаты. Это первый обычный выпуск Touch для GitHub. Проверка обновлений в нём предлагает только стабильные версии.
+- **Главная на телефоне и планшете.** Нажми «Главное» внизу, повторно коснись активной вкладки вверху или потяни ленту вниз от начала. Верхняя карточка сменится. К основным рядам добавляются до трёх жанровых подборок без повторов из этих рядов. В библиотеке перемешиваются доступные тайтлы, в каталоге появился выбор жанра.
+- **Подбор.** Свайп вправо возвращает назад, влево ведёт вперёд по последним 15 карточкам. Новый вариант появляется в конце истории. Пока он загружается, предыдущая карточка остаётся на экране. Уменьшили мерцание при появлении обложки.
+- **Плеер на телефоне и планшете.** В меню «•••» выбери «Вписать», «Заполнить» с обрезкой краёв или «Растянуть» на весь экран. «Статистика» показывает буфер, первый кадр, остановки, разрешение и пропуски кадров. Техническую сводку можно скопировать без названия видео и адреса сервера.
+- **Восстановление.** Кнопка «Повторить» заново загружает главную с проверкой профиля. При истёкшей сессии владельца приложение пробует обновить её через Torsher. При возврате в приложение раздел с ошибкой повторяет запрос. Обновили адаптивный значок для одноцветных тем Android.
+
+### English
+
+- **Updating from Preview 10.** Install Torsher-Touch on phones and tablets or Torsher-Touch-TV on Android TV over the previous version. Both packages retain their existing test certificates. This is the first stable GitHub release of Touch. Its update checker offers stable releases only.
+- **Home on mobile.** Tap Home in the bottom bar, tap the active top tab again or pull down at the top of the feed. The featured title changes and up to three genre collections complement the server rows without repeating their titles. Library shuffles available titles and Catalog now has genre filters.
+- **Discover.** Swipe right to go back and left to move forward through the last 15 cards. New picks appear at the end of the history. The current card stays visible until its replacement arrives, with less flicker as artwork loads.
+- **Mobile player.** Open the three-dot menu to fit, fill with cropping or stretch to the full screen. Stats shows buffer depth, first frame time, stalls, resolution and dropped frames. Copy a technical summary without the video title or server address.
+- **Recovery.** Retry fetches fresh Home rows and verifies the profile. Touch attempts to renew expired owner sessions through Torsher. Returning to a failed Home section retries the request. The adaptive launcher icon now preserves the play symbol in Android themed icons.
+
 ## [1.11.0 Preview 10](https://github.com/onedering/torsher-touch/releases/tag/v1.11.0-preview.10) · 21 декабря 2026
 
 ### Русский

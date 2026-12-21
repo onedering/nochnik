@@ -10,6 +10,34 @@ class PlaybackMetricsTest {
     private val reports = mutableListOf<String>()
     private fun load(hls: Boolean = false) = PlaybackMetrics(hls, { now }) { reports += it }
 
+    @Test fun liveStatsSeparateStartupAndOpenStallsEvenWithoutLogging() {
+        val metrics = PlaybackMetrics(true, { now }, report = null)
+        fun read() = metrics.snapshot(0, 0, -1, null)
+        metrics.update(Player.STATE_BUFFERING, true)
+        now += 800
+        assertEquals(PlaybackStats(true, 0, 0, 0, null, 0, 0, null), read())
+        metrics.onRenderedFirstFrame()
+        metrics.update(Player.STATE_READY, true)
+        metrics.update(Player.STATE_BUFFERING, true)
+        now += 500
+        assertEquals(500L, read().stallMs)
+        now += 400
+        metrics.update(Player.STATE_READY, true)
+        now += 1_000
+        assertEquals(PlaybackStats(true, 0, 0, 0, 800, 1, 900, null), read())
+    }
+
+    @Test fun releaseReportsVideoCountersOnceWithoutPlaybackPosition() {
+        val metrics = load()
+        metrics.finish(video = VideoProgress(positionMs = 123456, renderedFrames = 245, droppedFrames = 2))
+        metrics.finish(video = VideoProgress(positionMs = 234567, renderedFrames = 268, droppedFrames = 4))
+        assertEquals(
+            "mode=direct event=release firstFrameMs=none startupBufferMs=0 stalls=0 stallMs=0 " +
+                "renderedFrames=245 droppedFrames=2",
+            reports.single(),
+        )
+    }
+
     @Test fun directMeasuresFirstRenderOnceAndClosesAnOpenStallOnRelease() {
         val metrics = load()
         now = 1_008

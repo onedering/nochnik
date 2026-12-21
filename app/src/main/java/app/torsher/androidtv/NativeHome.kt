@@ -44,7 +44,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import org.json.JSONObject
 
 private val sections = linkedMapOf(
@@ -206,32 +208,98 @@ private fun StatusHome(message:String, retry:(()->Unit)?=null, fallback:(()->Uni
 }
 
 @Composable
-private fun RowsHome(api:NativeCatalog,mode:String,open:(String)->Unit,refresh:Int,fallback:()->Unit) {
-    var attempt by remember(api, mode) { mutableIntStateOf(0) }
-    var page by remember(api, mode, refresh) { mutableStateOf<NativeCatalog.Home?>(null) }
-    var failed by remember(api, mode, refresh) { mutableStateOf(false) }
-    LaunchedEffect(api,mode,attempt,refresh) {
-        failed=false
-        try { page=api.home(mode) }
-        catch(e:CancellationException){ throw e }
-        catch(_:Exception){ page=null; failed=true }
+private fun HomeShelf(shelf: Shelf, api: NativeCatalog, open: (String) -> Unit) {
+    Column {
+        Label(shelf.label,19,bold = true,modifier = Modifier.padding(horizontal=16.dp,vertical=10.dp))
+        LazyRow(horizontalArrangement=Arrangement.spacedBy(12.dp),contentPadding=PaddingValues(horizontal=16.dp)) {
+            items(shelf.cards) { card -> HomeTile(api,card,shelf.kind=="continue" || shelf.kind=="episodes",open) }
+        }
+    }
+}
+
+@Composable
+private fun ExtraShelf(
+    api: NativeCatalog, home: NativeCatalog.Home, topic: HomeTopic, existing: Set<String>, open: (String) -> Unit,
+) {
+    val cards by produceState<List<JSONObject>?>(null, home, topic) {
+        value = try {
+            home.extras.load(topic, existing) {
+                api.grid(null, topic.type, previous = home.viewer, genre = topic.genre).items
+            }
+        } catch (_: CancellationException) {
+            currentCoroutineContext().ensureActive()
+            emptyList()
+        } catch (_: Exception) {
+            // The server's existing rows remain usable when an optional collection fails.
+            emptyList()
+        }
+    }
+    val row = cards
+    if (row == null) {
+        Column {
+            Label(topic.label, 19, bold = true, modifier = Modifier.padding(horizontal=16.dp,vertical=10.dp))
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                repeat(5) { Spacer(Modifier.size(136.dp, 204.dp).background(Palette.surface, RoundedCornerShape(12.dp))) }
+            }
+        }
+    } else if (row.isNotEmpty()) HomeShelf(Shelf(topic.label, "posters", row), api, open)
+}
+
+@Composable
+private fun RowsHome(
+    api: NativeCatalog, mode: String, open: (String) -> Unit, refresh: Int, resume: Int, fallback: () -> Unit,
+    seed: Long, round: Int,
+) {
+    var attempt by remember(api, mode, refresh) { mutableIntStateOf(0) }
+    var page by remember(api, mode, refresh, attempt) { mutableStateOf<NativeCatalog.Home?>(null) }
+    var failed by remember(api, mode, refresh, attempt) { mutableStateOf(false) }
+    LaunchedEffect(api, mode, refresh, attempt) {
+        try {
+            page = api.home(mode, fresh = attempt > 0)
+        } catch (_: CancellationException) {
+            // A live screen needs a retry action when its rows were invalidated.
+            currentCoroutineContext().ensureActive()
+            failed = true
+        } catch (_: Exception) {
+            failed = true
+        }
     }
     val current = page
     val loaded = remember(current) { current?.payload?.shelves() }
     val catalogError = current?.payload?.fieldHome("catalogError").orEmpty()
+    val topics = remember(current, mode) {
+        val hasCatalog = loaded.orEmpty().any { it.kind == "top10" || it.kind == "posters" }
+        if (catalogError.isEmpty() && hasCatalog) homeTopics(mode, seed, round).take(3) else emptyList()
+    }
+    val existing = remember(current) { loaded.orEmpty().flatMap { it.cards }.mapTo(mutableSetOf()) { it.homeId() } }
+    val library = remember(current, mode) {
+        if (mode == "library") loaded.orEmpty().filter { it.kind == "posters" }.flatMap { it.cards }
+            .distinctBy { it.homeId() }.shuffled(kotlin.random.Random(seed + round)).take(12) else emptyList()
+    }
+    var lastResume by remember(api, mode, refresh) { mutableIntStateOf(resume) }
+    LaunchedEffect(resume) {
+        if (lastResume != resume) {
+            lastResume = resume
+            if (failed || (catalogError.isNotEmpty() && catalogError != "notConfigured")) attempt++
+        }
+    }
     when {
         failed -> StatusHome("Не удалось загрузить раздел",{attempt++},fallback)
         current==null || loaded==null -> StatusHome("Загружаем подборки…")
         loaded.isEmpty() && catalogError.isEmpty() -> StatusHome("В этом разделе пока нет тайтлов",fallback=fallback)
         else -> LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(bottom=32.dp),
             verticalArrangement=Arrangement.spacedBy(18.dp)) {
-            val hero=loaded.firstOrNull { it.kind=="top10" || it.kind=="posters" }?.cards?.firstOrNull()
+            val candidates = loaded.firstOrNull { it.kind=="top10" || it.kind=="posters" }?.cards
+            val hero = candidates?.get(round % candidates.size)
             if(hero!=null && mode!="library") item { HeroHome(api,current,hero,open) }
-            items(loaded) { shelf ->
-                Column {
-                    Label(shelf.label,19,bold = true,modifier = Modifier.padding(horizontal=16.dp,vertical=10.dp))
-                    LazyRow(horizontalArrangement=Arrangement.spacedBy(12.dp),contentPadding=PaddingValues(horizontal=16.dp)) {
-                        items(shelf.cards) { card -> HomeTile(api,card,shelf.kind=="continue" || shelf.kind=="episodes",open) }
+            loaded.forEachIndexed { index, shelf ->
+                item { HomeShelf(shelf, api, open) }
+                if (index == minOf(1, loaded.lastIndex) && library.size >= 4) item {
+                    HomeShelf(Shelf("Из вашей библиотеки", "posters", library), api, open)
+                }
+                topics.forEachIndexed { position, topic ->
+                    if (index == minOf(position * 2, loaded.lastIndex)) item(key = "mix:${topic.genre}") {
+                        ExtraShelf(api, current, topic, existing, open)
                     }
                 }
             }
@@ -250,6 +318,7 @@ private fun RowsHome(api:NativeCatalog,mode:String,open:(String)->Unit,refresh:I
 private fun GridHome(api:NativeCatalog,search:Boolean,open:(String)->Unit,refresh:Int,fallback:()->Unit) {
     var text by rememberSaveable { mutableStateOf("") }
     var type by rememberSaveable { mutableStateOf("movies") }
+    var genre by rememberSaveable { mutableStateOf<String?>(null) }
     val query=text.trim()
     val focus=LocalFocusManager.current
     if(search){
@@ -277,18 +346,28 @@ private fun GridHome(api:NativeCatalog,search:Boolean,open:(String)->Unit,refres
                 }
             })
     } else {
-        Row(Modifier.padding(12.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-            for((value,name) in listOf("movies" to "Фильмы","series" to "Сериалы")){
+        val topics = remember(type) { homeTopics(type, 0L).sortedBy { it.label } }
+        LazyRow(horizontalArrangement=Arrangement.spacedBy(8.dp), contentPadding=PaddingValues(12.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            items(listOf("movies" to "Фильмы","series" to "Сериалы")) { (value,name) ->
                 Label(name,15,color = if(type==value) Palette.accentInk else Palette.text,bold = true,modifier = Modifier
                     .clip(RoundedCornerShape(24.dp)).background(if(type==value) Palette.accentFill else Palette.surface)
-                    .clickable { type=value }.padding(horizontal=18.dp,vertical=12.dp))
+                    .clickable { if (type != value) { type=value; genre=null } }.padding(horizontal=18.dp,vertical=12.dp))
+            }
+            items(listOf(HomeTopic(type, "", "Все жанры")) + topics) { topic ->
+                val value = topic.genre.ifEmpty { null }
+                Label(topic.label, 14, color = if (genre == value) Gold else Palette.text,
+                    bold = genre == value, modifier = Modifier.clip(RoundedCornerShape(18.dp))
+                        .semantics { selected = genre == value }
+                        .clickable(role = Role.Button) { genre = value }
+                        .padding(horizontal = 12.dp, vertical = 15.dp))
             }
         }
     }
     val emptySearch=search&&query.isBlank()
     if(emptySearch) Label("В тренде",19,bold = true,modifier = Modifier.padding(start=16.dp,bottom=12.dp))
     var viewer by remember(api, search, refresh) { mutableStateOf<NativeCatalog.Viewer?>(null) }
-    key(api,query,type,refresh) {
+    key(api,query,type,genre,refresh) {
         var cards by remember { mutableStateOf(emptyList<JSONObject>()) }
         var page by remember { mutableIntStateOf(1) }
         var pages by remember { mutableIntStateOf(1) }
@@ -301,11 +380,15 @@ private fun GridHome(api:NativeCatalog,search:Boolean,open:(String)->Unit,refres
             failed=false
             try {
                 if (search && !emptySearch) delay(330)
-                val batch = api.grid(if (search) query else null, type, page, viewer)
+                val batch = api.grid(if (search) query else null, type, page, viewer, genre = genre)
                 viewer = batch.viewer
                 pages = batch.pages
                 cards=(cards+batch.items).filter { it.homeId().isNotBlank() }.distinctBy { it.homeId() }
-            } catch(e:CancellationException){ throw e }
+            } catch (_: CancellationException) {
+                currentCoroutineContext().ensureActive()
+                viewer = null
+                failed = true
+            }
             catch(e:Exception) {
                 if (!e.isTemporaryMineFailure()) {
                     cards = emptyList()
@@ -344,7 +427,10 @@ private fun GridHome(api:NativeCatalog,search:Boolean,open:(String)->Unit,refres
 internal fun homeScreenKey(mode: String) = if (mode in sections) "home" else mode
 
 @Composable
-fun NativeHome(api:NativeCatalog,mode:String,change:(String)->Unit,open:(String)->Unit,refresh:Int=0,fallback:()->Unit) {
+internal fun NativeHome(
+    api: NativeCatalog, mode: String, change: (String) -> Unit, open: (String) -> Unit,
+    refresh: Int = 0, resume: Int = 0, mix: HomeMix = remember(api) { HomeMix(api) }, fallback: () -> Unit,
+) {
     val tabs = remember { sections.keys.toList() }
     val index = tabs.indexOf(mode)
     val latestChange by rememberUpdatedState(change)
@@ -376,7 +462,9 @@ fun NativeHome(api:NativeCatalog,mode:String,change:(String)->Unit,open:(String)
             items(tabs.size) { position ->
                 val id = tabs[position]
                 val active = id == mode
-                Column(Modifier.semantics { selected = active }.clickable(role = Role.Tab) { change(id) }
+                Column(Modifier.semantics { selected = active }.clickable(role = Role.Tab) {
+                    if (active) mix.shuffle(id) else change(id)
+                }
                     .padding(horizontal = 9.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Label(sections.getValue(id), 15, color = if (active) Palette.text else Palette.muted, bold = true,
                         modifier = Modifier.padding(vertical = 8.dp), lines = 1)
@@ -392,9 +480,10 @@ fun NativeHome(api:NativeCatalog,mode:String,change:(String)->Unit,open:(String)
             state = pager, modifier = Modifier.fillMaxSize().testTag("home-pager"), key = { tabs[it] },
         ) { position ->
             val section = tabs[position]
-            Column(Modifier.fillMaxSize()) {
-                if (section == "catalog") GridHome(api, false, open, refresh, fallback)
-                else RowsHome(api, section, open, refresh, fallback)
+            val round = mix.round(section)
+            PullToShuffle({ mix.shuffle(section) }) {
+                if (section == "catalog") GridHome(api, false, open, refresh + round, fallback)
+                else key(round) { RowsHome(api, section, open, refresh, resume, fallback, mix.seed, round) }
             }
         }
     }

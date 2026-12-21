@@ -1,6 +1,21 @@
 <resources>
+  <string name="player_fit">适应</string>
+  <string name="player_fill">填充</string>
+  <string name="player_stretch">拉伸</string>
   <string name="player_gestures">上下滑动</string>
   <string name="player_gestures_hint">左侧调节音量，右侧调节亮度</string>
   <string name="player_volume_percent">音量 %1$d%%</string>
   <string name="player_brightness_percent">亮度 %1$d%%</string>
+  <string name="player_stats">播放统计</string>
+  <string name="player_copy">复制统计信息</string>
+  <string name="player_copied">统计信息已复制</string>
+  <string name="player_controls">播放控制</string>
+  <string name="player_direct">直接播放</string>
+  <string name="player_buffer">已缓冲时长</string>
+  <string name="player_first_frame">首帧耗时</string>
+  <string name="player_stalls">卡顿次数和时长</string>
+  <string name="player_rendered">已渲染帧数</string>
+  <string name="player_dropped">丢帧数</string>
+  <string name="player_seconds">%1$.1f 秒</string>
+  <string name="player_ms">%1$d 毫秒</string>
 </resources>

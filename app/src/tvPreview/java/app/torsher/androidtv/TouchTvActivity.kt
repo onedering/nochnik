@@ -4,7 +4,6 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.view.KeyEvent
-import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.WindowManager
@@ -69,7 +68,7 @@ class TouchTvActivity : ComponentActivity() {
         ArtworkCache.install(applicationContext)
         shell = ComposeView(this).apply { setContent { TvContent() } }
         // Видео рисуется под витриной: поверхность — нижний слой окна
-        val surface = SurfaceView(this).apply { visibility = View.GONE }
+        val surface = VideoSurface(this).apply { visibility = View.GONE }
         player = NativePlayer(
             this,
             surface,
@@ -84,11 +83,8 @@ class TouchTvActivity : ComponentActivity() {
             },
         )
         root = FrameLayout(this).apply {
-            addView(surface, MATCH_PARENT, MATCH_PARENT)
+            addView(surface)
             addView(shell, MATCH_PARENT, MATCH_PARENT)
-        }
-        root.addOnLayoutChangeListener { _, _, _, right, bottom, _, _, oldRight, oldBottom ->
-            if (right != oldRight || bottom != oldBottom) player.onBoundsChanged()
         }
         setContentView(root)
         onBackPressedDispatcher.addCallback(this, back)

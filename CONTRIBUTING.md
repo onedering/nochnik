@@ -12,13 +12,13 @@ cd torsher-touch
 ./gradlew :app:check :app:lintTvPreview :app:assemblePreview :app:assembleTvPreview
 ```
 
-В Windows используй `gradlew.bat`. Мобильный APK находится в `app/build/outputs/apk/preview/app-preview.apk`, телевизионный в `app/build/outputs/apk/tvPreview/app-tvPreview.apk`. Отладка в Preview отключена. Для обновления поверх установленного приложения требуется та же подпись. Локальная сборка использует тестовый ключ среды сборки.
+В Windows используй `gradlew.bat`. Мобильный APK находится в `app/build/outputs/apk/preview/app-preview.apk`, телевизионный в `app/build/outputs/apk/tvPreview/app-tvPreview.apk`. Имена вариантов Gradle сохранены для совместимости. В обоих вариантах отладка отключена. Для обновления поверх установленного приложения требуется та же подпись. Локальная сборка использует тестовый ключ среды сборки.
 
 Для подписанной сборки `:app:assembleRelease` задай переменные `ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` и `ANDROID_KEY_PASSWORD`. Храни ключ и значения переменных за пределами репозитория.
 
 ## Локальные проверки
 
-При первом запуске Robolectric загружает среду Android 15 (API 35). Команды для целевых тестов, Chromium и контрольных замеров приведены в [AGENTS.md](AGENTS.md). Перед выпуском добавь запись в CHANGELOG.md, оба подписанных APK в downloads и две строки в конец downloads/SHA256SUMS.txt. Сначала укажи мобильный APK, затем телевизионный той же версии. Выполни `python3 tests/preview.py`. После обновления main GitHub Actions повторяет проверки и создаёт общий предварительный выпуск.
+При первом запуске Robolectric загружает среду Android 15 (API 35). Команды для целевых тестов, Chromium и контрольных замеров приведены в [AGENTS.md](AGENTS.md). Перед выпуском добавь запись в CHANGELOG.md, оба подписанных APK в downloads и две строки в конец downloads/SHA256SUMS.txt. Сначала укажи мобильный APK, затем телевизионный той же версии. Выполни `python3 tests/preview.py`. После обновления main GitHub Actions повторяет проверки и создаёт выпуск. Окончание versionCode от 01 до 98 обозначает Preview, 99 обозначает стабильный выпуск без суффикса в имени APK и теге. После стабильного выпуска увеличь версию перед следующей сборкой.
 
 ## Проверка на устройстве
 

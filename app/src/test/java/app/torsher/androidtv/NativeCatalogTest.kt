@@ -122,6 +122,71 @@ class NativeCatalogTest {
         assertEquals(1, requests)
     }
 
+    @Test fun explicitHomeReloadSkipsTheCacheAndLateResponsesCannotReplaceIt() = runBlocking {
+        val pendingRead = CompletableDeferred<Unit>()
+        val releaseRead = CompletableDeferred<Unit>()
+        var calls = 0
+        val api = NativeCatalog("https://media.example", jsonLoader = { url ->
+            when (url.path) {
+                "/api/profiles" -> profile()
+                "/api/home" -> {
+                    val n = ++calls
+                    if (n == 2) {
+                        pendingRead.complete(Unit)
+                        releaseRead.await()
+                    }
+                    JSONObject("""{"rows":[],"n":$n}""")
+                }
+                else -> error(url.path)
+            }
+        })
+        val first = api.home("all")
+        assertSame(first, api.home("all"))
+        val pending = async { api.home("all", fresh = true) }
+        pendingRead.await()
+        try {
+            val recovered = api.home("all", fresh = true)
+            assertEquals(3, recovered.payload.getInt("n"))
+            assertSame(recovered, api.home("all"))
+        } finally {
+            releaseRead.complete(Unit)
+        }
+        assertTrue(runCatching { pending.await() }.exceptionOrNull() is CancellationException)
+        assertEquals(3, api.home("all").payload.getInt("n"))
+    }
+
+    @Test fun homeRechecksTheViewerOnceOnConflictAndRejectsAnUnselectedProfile() = runBlocking {
+        var selected = "one"
+        var rows = 0
+        val api = NativeCatalog("https://media.example", jsonLoader = { url ->
+            when (url.path) {
+                "/api/profiles" -> if (selected.isNotEmpty()) profile(selected) else
+                    JSONObject("""{"selected":false,"currentId":"two","items":[{"id":"two"}]}""")
+                "/api/home" -> {
+                    assertTrue("expectedProfileId=$selected" in url.query)
+                    if (++rows == 1) selected = "two"
+                    JSONObject("""{"profileId":"$selected","rows":[]}""")
+                }
+                else -> error(url.path)
+            }
+        }, renewHomeSession = { error("A profile conflict cannot renew auth") })
+        assertEquals("two", api.home("all").viewer.id)
+        assertEquals(2, rows)
+        selected = ""
+        val failure = runCatching { api.home("all", fresh = true) }.exceptionOrNull()
+        assertEquals(403, (failure as NativeCatalog.Failure).status)
+        assertEquals(2, rows)
+    }
+
+    @Test fun homeRenewalAcceptsAnOwnerCookieAndSkipsGuestAndDeviceSessions() {
+        assertTrue(hasOwnerRefreshCookie("custom_access_token=expired; custom_refresh_token=test"))
+        for (header in listOf(null, "torsher_access_token=test", "torsher_guest=test",
+            "torsher_refresh_token=test; torsher_guest=test", "torsher_device_token=test; torsher_refresh_token=test",
+            "torsher_refresh_token=test; custom_refresh_token=test")) {
+            assertFalse(hasOwnerRefreshCookie(header))
+        }
+    }
+
     @Test fun ageFiltersAndPartialOrIncompatibleHomeResponsesInvalidateTheCache() = runBlocking {
         var age = "null"
         var calls = 0
