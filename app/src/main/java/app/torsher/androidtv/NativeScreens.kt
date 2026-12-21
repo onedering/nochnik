@@ -83,8 +83,9 @@ internal class NativeScreens(activity:android.content.Context, val api:NativeCat
             key(generation) {
                 val holder = rememberSaveableStateHolder()
                 Box(Modifier.fillMaxSize().background(Palette.bg)) {
-                    Box(Modifier.fillMaxSize().enterContent(mode)) {
-                      holder.SaveableStateProvider(mode) {
+                    val screenKey = homeScreenKey(mode)
+                    Box(Modifier.fillMaxSize().enterContent(screenKey)) {
+                      holder.SaveableStateProvider(screenKey) {
                         if (mode=="watchlist" || mode=="watched" || mode=="continue") key(refresh) {
                             NativeMine(api,mode,::open) { toWeb(route) }
                         }

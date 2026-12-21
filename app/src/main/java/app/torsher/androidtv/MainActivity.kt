@@ -3,6 +3,7 @@ package app.torsher.androidtv
 import android.graphics.Color
 import android.widget.LinearLayout
 import android.os.Bundle
+import android.view.MotionEvent
 import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -14,6 +15,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.drawable.toDrawable
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.webkit.WebViewCompat
 import kotlinx.coroutines.launch
@@ -153,26 +157,12 @@ class MainActivity : ComponentActivity() {
     }
 
     private var playing = false
-    private var enteringPip = false
+    private lateinit var pip: PlayerPip
+    private var adjustments: PlayerAdjustments? = null
     private var picking = false
 
     private fun smallWindow() {
-        if (!playing || android.os.Build.VERSION.SDK_INT < 26) return
-        val w = player.surface.width
-        val h = player.surface.height
-        val ratio = if (h > 0 && w.toFloat()/h in 0.43f..2.38f) android.util.Rational(w,h)
-            else android.util.Rational(16,9)
-        enteringPip = true
-        val accepted = runCatching {
-            val bounds = android.graphics.Rect()
-            val params = android.app.PictureInPictureParams.Builder().setAspectRatio(ratio)
-            if (player.surface.getGlobalVisibleRect(bounds)) params.setSourceRectHint(bounds)
-            // Opt in only on the explicit PiP button. Leaving the app normally still pauses.
-            if (android.os.Build.VERSION.SDK_INT >= 31) params.setAutoEnterEnabled(true)
-            enterPictureInPictureMode(params.build())
-        }.getOrDefault(false)
-        if (!accepted) {
-            enteringPip = false
+        if (playing && !pip.enter()) {
             android.widget.Toast.makeText(this, R.string.pip_denied, android.widget.Toast.LENGTH_LONG).show()
         }
     }
@@ -212,11 +202,13 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun systemBars(video: Boolean) {
-        val bars = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
+        val bars = WindowCompat.getInsetsController(window, window.decorView)
         bars.isAppearanceLightStatusBars = !video && TouchTheme.isLight
         bars.isAppearanceLightNavigationBars = !video && TouchTheme.isLight
-        bars.show(androidx.core.view.WindowInsetsCompat.Type.navigationBars())
-        if (video) bars.hide(androidx.core.view.WindowInsetsCompat.Type.statusBars()) else bars.show(androidx.core.view.WindowInsetsCompat.Type.statusBars())
+        if (video) immersive() else {
+            bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
+            bars.show(WindowInsetsCompat.Type.systemBars())
+        }
     }
 
     private fun hideAdmin() {
@@ -395,7 +387,8 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var root: FrameLayout
     private lateinit var shell: ComposeView
-    private lateinit var player: NativePlayer
+    internal lateinit var player: NativePlayer
+        private set
     private var showcase: Showcase? = null
 
     // Ответ прежней проверки, которую отменили «Сменить адрес», игнорируется
@@ -407,11 +400,9 @@ class MainActivity : ComponentActivity() {
         TouchTheme.restore(this)
 
         addOnPictureInPictureModeChangedListener { info ->
-            enteringPip = false
             val small = info.isInPictureInPictureMode
-            if (!small && android.os.Build.VERSION.SDK_INT >= 31) {
-                setPictureInPictureParams(android.app.PictureInPictureParams.Builder().setAutoEnterEnabled(false).build())
-            }
+            pip.modeChanged(small)
+            if (small) adjustments?.reset()
             menu.dismiss()
             showcase?.view?.evaluateJavascript(
                 "document.documentElement.classList.toggle('tt-pip', $small)", null
@@ -431,10 +422,12 @@ class MainActivity : ComponentActivity() {
         }
         // Видео рисуется под витриной: поверхность — нижний слой окна
         val surface = SurfaceView(this).apply { visibility = View.GONE }
+        pip = PlayerPip(this, surface)
         player = NativePlayer(
             this,
             surface,
             send = { showcase?.send(it) },
+            onPlaybackChanged = pip::playbackChanged,
             onActiveChanged = { active ->
                 if (active) {
                     finishTransition()
@@ -446,6 +439,10 @@ class MainActivity : ComponentActivity() {
                 }
                 systemBars(active)
                 playing = active
+                adjustments?.reset()
+                adjustments = if (active && PlayerPreferences.gesturesEnabled(this)) {
+                    PlayerAdjustments(this, root)
+                } else null
                 if (!active) {
                     menu.dismiss()
                     native?.refreshOnReturn()
@@ -481,24 +478,52 @@ class MainActivity : ComponentActivity() {
         showcase?.applyTheme(playing)
     }
 
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        val controls = adjustments
+        val page = showcase
+        if (controls != null && page != null && !menu.isOpen && !isInPictureInPictureMode) {
+            val consumed = controls.handle(
+                event,
+                hitTest = { result -> controls.checkVideoPoint(page.view, event.x, event.y, result) },
+                cancelTouch = { super.dispatchTouchEvent(it) },
+            )
+            if (consumed) return true
+        }
+        return super.dispatchTouchEvent(event)
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        pip.leaving()
+    }
+
+    private var backgroundPaused = false
+
+    private fun pausePlayback() {
+        if (backgroundPaused) return
+        backgroundPaused = true
+        player.pauseForBackground()
+        showcase?.pause()
+    }
+
     override fun onPause() {
         super.onPause()
-        if (!enteringPip && !isInPictureInPictureMode) {
-            player.pauseForBackground()
-            showcase?.pause()
-        }
+        // Android can report onPause before the PiP mode callback. If entry
+        // is denied or the window is dismissed, onStop still pauses playback.
+        if (!pip.deferPause) pausePlayback()
         // WebView пишет cookie на диск лениво: без этого сессия устройства
         // теряется, если систему выгрузит приложение из фона
         flushSessionCookies()
     }
 
     override fun onStop() {
-        if (playing) player.pauseForBackground()
+        if (playing) pausePlayback()
         super.onStop()
     }
 
     override fun onResume() {
         super.onResume()
+        backgroundPaused = false
         systemBars(playing)
         showcase?.resume()
         player.resumeToForeground()

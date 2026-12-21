@@ -15,10 +15,14 @@ import android.widget.LinearLayout
 import android.widget.RadioButton
 import android.widget.RadioGroup
 import android.widget.ScrollView
+import android.widget.Switch
 import android.widget.TextView
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.toColorInt
+import androidx.core.text.buildSpannedString
+import androidx.core.text.color
+import androidx.core.text.scale
 import androidx.core.view.ViewCompat
 import androidx.core.view.doOnNextLayout
 import androidx.core.view.isVisible
@@ -298,6 +302,33 @@ class ProfilePage @JvmOverloads constructor(
         }
     }
 
+    private fun playerGestures() = Switch(context).apply {
+        typeface = onest
+        textSize = 16f
+        gravity = Gravity.CENTER_VERTICAL
+        minimumHeight = dp(48)
+        setSingleLine(false)
+        switchPadding = dp(12)
+        setPadding(dp(16), dp(12), dp(16), dp(12))
+        pressFeedback(radius = 18)
+        isChecked = PlayerPreferences.gesturesEnabled(context)
+        setOnCheckedChangeListener { _, enabled -> PlayerPreferences.setGesturesEnabled(context, enabled) }
+    }.themed {
+        background = rounded(Palette.surface.toArgb(), 18)
+        setTextColor(Palette.text.toArgb())
+        text = buildSpannedString {
+            append(context.getString(R.string.player_gestures)).append('\n')
+            color(Palette.muted.toArgb()) {
+                scale(.875f) { append(context.getString(R.string.player_gestures_hint)) }
+            }
+        }
+        thumbTintList = ColorStateList.valueOf(Palette.surface.toArgb())
+        trackTintList = ColorStateList(
+            arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+            intArrayOf(Palette.accent.toArgb(), Palette.muted.toArgb()),
+        )
+    }
+
     private fun applyColors() {
         setBackgroundColor(Palette.bg.toArgb())
         colors.forEach { it() }
@@ -452,6 +483,8 @@ class ProfilePage @JvmOverloads constructor(
         })
         settings.heading(R.string.touch_theme)
         settings.addView(themeSelector(), MATCH_PARENT, WRAP_CONTENT)
+        settings.heading(R.string.nav_player)
+        settings.addView(playerGestures(), MATCH_PARENT, WRAP_CONTENT)
         settings.group(R.string.nav_manage, TouchAction.Stock, TouchAction.Trailers,
             TouchAction.ImportRatings, TouchAction.ServerSettings)
         guestMode = false

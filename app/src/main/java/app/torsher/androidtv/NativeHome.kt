@@ -2,7 +2,9 @@ package app.torsher.androidtv
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -25,7 +27,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.testTag
+import kotlinx.coroutines.launch
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.focus.FocusDirection
@@ -337,52 +341,60 @@ private fun GridHome(api:NativeCatalog,search:Boolean,open:(String)->Unit,refres
     }
 }
 
+internal fun homeScreenKey(mode: String) = if (mode in sections) "home" else mode
+
 @Composable
 fun NativeHome(api:NativeCatalog,mode:String,change:(String)->Unit,open:(String)->Unit,refresh:Int=0,fallback:()->Unit) {
-    val index=sections.keys.indexOf(mode)
+    val tabs = remember { sections.keys.toList() }
+    val index = tabs.indexOf(mode)
     val latestChange by rememberUpdatedState(change)
-    val gesture=if(index<0) Modifier else Modifier.pointerInput(mode){
-        var distance=0f
-        detectHorizontalDragGestures(
-            onDragStart={ distance=0f },
-            onDragEnd={
-                val direction=when {
-                    distance < -60.dp.toPx() -> 1
-                    distance > 60.dp.toPx() -> -1
-                    else -> 0
-                }
-                if(direction!=0) sections.keys.elementAtOrNull(index+direction)?.let { latestChange(it) }
+    Column(Modifier.fillMaxSize().background(Palette.bg)) {
+        if (index < 0) {
+            GridHome(api, true, open, refresh, fallback)
+            return@Column
+        }
+        // NativeScreens owns the route. Returning from another bottom tab must
+        // start on that route, without restoring and loading a stale page first.
+        val pager = remember { PagerState(currentPage = index) { tabs.size } }
+        val state = rememberLazyListState()
+        LaunchedEffect(index) {
+            val item = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
+            if (item == null || item.offset < 0 || item.offset + item.size > state.layoutInfo.viewportEndOffset)
+                state.animateScrollToItem((index - 1).coerceAtLeast(0))
+        }
+        LaunchedEffect(pager, index) {
+            // A new drag can interrupt a tap animation. Keep observing the final page.
+            if (pager.currentPage != index || pager.currentPageOffsetFraction != 0f) {
+                launch { pager.animateScrollToPage(index, animationSpec = tween(EnterMillis)) }.join()
             }
-        ) { _,dx -> distance+=dx }
-    }
-    val holder=androidx.compose.runtime.saveable.rememberSaveableStateHolder()
-    Column(Modifier.fillMaxSize().background(Palette.bg).then(gesture)) {
-        if(index>=0) {
-            val state=rememberLazyListState()
-            LaunchedEffect(index) {
-                val item=state.layoutInfo.visibleItemsInfo.firstOrNull { it.index==index }
-                if(item==null || item.offset<0 || item.offset+item.size>state.layoutInfo.viewportEndOffset)
-                    state.animateScrollToItem((index-1).coerceAtLeast(0))
+            snapshotFlow { if (pager.isScrollInProgress) null else pager.settledPage }.collect { page ->
+                if (page != null && page != index) latestChange(tabs[page])
             }
-            LazyRow(state=state,modifier=Modifier.fillMaxWidth(),contentPadding=PaddingValues(horizontal=6.dp),
-                horizontalArrangement=Arrangement.SpaceEvenly) {
-                items(sections.keys.toList()) { id ->
-                    val active=id==mode
-                    Column(Modifier.semantics { selected=active }.clickable(role=Role.Tab) { change(id) }
-                        .padding(horizontal=9.dp,vertical=6.dp),horizontalAlignment=Alignment.CenterHorizontally) {
-                        Label(sections.getValue(id),15,color = if(active) Palette.text else Palette.muted,bold = true,
-                            modifier = Modifier.padding(vertical=8.dp),lines = 1)
-                        Box(Modifier.width(32.dp).height(3.dp).background(if(active) Gold else Color.Transparent,RoundedCornerShape(3.dp)))
-                    }
+        }
+        LazyRow(state = state, modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 6.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly) {
+            items(tabs.size) { position ->
+                val id = tabs[position]
+                val active = id == mode
+                Column(Modifier.semantics { selected = active }.clickable(role = Role.Tab) { change(id) }
+                    .padding(horizontal = 9.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Label(sections.getValue(id), 15, color = if (active) Palette.text else Palette.muted, bold = true,
+                        modifier = Modifier.padding(vertical = 8.dp), lines = 1)
+                    Box(Modifier.width(32.dp).height(3.dp).graphicsLayer {
+                        val distance = kotlin.math.abs(pager.currentPage - position + pager.currentPageOffsetFraction)
+                        alpha = (1f - distance).coerceIn(0f, 1f)
+                        scaleX = 0.5f + alpha * 0.5f
+                    }.background(Gold, RoundedCornerShape(3.dp)))
                 }
             }
         }
-        holder.SaveableStateProvider(mode) {
+        HorizontalPager(
+            state = pager, modifier = Modifier.fillMaxSize().testTag("home-pager"), key = { tabs[it] },
+        ) { position ->
+            val section = tabs[position]
             Column(Modifier.fillMaxSize()) {
-                when(mode){
-                    "catalog","search" -> GridHome(api,mode=="search",open,refresh,fallback)
-                    else -> RowsHome(api,mode,open,refresh,fallback)
-                }
+                if (section == "catalog") GridHome(api, false, open, refresh, fallback)
+                else RowsHome(api, section, open, refresh, fallback)
             }
         }
     }

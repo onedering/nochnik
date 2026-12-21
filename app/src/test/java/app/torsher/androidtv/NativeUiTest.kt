@@ -1,5 +1,9 @@
 package app.torsher.androidtv
 
+import android.content.res.Configuration
+import android.os.Looper
+import android.view.View
+import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.Role
@@ -15,12 +19,16 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.platform.app.InstrumentationRegistry
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -30,6 +38,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -69,7 +78,7 @@ class NativeUiTest {
                     "/api/catalog/titles/1/extras" -> JSONObject()
                     "/api/catalog/search" -> {
                         val query = uri.query.substringAfter("query=").substringBefore('&')
-                        items("Result $query")
+                        items("Result $query", "tmdb:tv:42")
                     }
                     else -> throw AssertionError("Unexpected request $uri")
                 }
@@ -84,7 +93,7 @@ class NativeUiTest {
         }
     }
 
-    private fun items(title: String) = JSONObject("""{"items":[{"id":"1","title":"$title"}]}""")
+    private fun items(title: String, id: String = "1") = JSONObject("""{"items":[{"id":"$id","title":"$title"}]}""")
 
     // The catalog runs on Dispatchers.IO, outside the Compose test clock.
     private fun awaitText(text: String) {
@@ -126,6 +135,37 @@ class NativeUiTest {
         compose.onNodeWithText("Смотреть").performScrollTo().performClick()
         assertEquals("/title/1/sources", target)
         assertEquals(1, profiles.get())
+    }
+
+    @Test fun upperPagerFollowsDragCancelsAndCommitsOnlyOnce() {
+        lateinit var pages: NativeScreens
+        compose.runOnIdle {
+            pages = NativeScreens(compose.activity, api, {}, {})
+            compose.activity.setContentView(pages.view)
+            pages.activate("all")
+            pages.view.visibility = View.VISIBLE
+        }
+        awaitText("one-all")
+        val pager = compose.onNodeWithTag("home-pager")
+        val label = compose.onNodeWithText("one-all")
+        val start = label.fetchSemanticsNode().positionInRoot.x
+        pager.performTouchInput {
+            down(center)
+            moveBy(androidx.compose.ui.geometry.Offset(-width * .20f, 0f), 250)
+        }
+        compose.waitForIdle()
+        assertTrue(label.fetchSemanticsNode().positionInRoot.x < start)
+        pager.performTouchInput { advanceEventTime(300); up() }
+        compose.waitForIdle()
+        tab("Главное").assertIsSelected()
+        pager.performTouchInput { swipeLeft() }
+        awaitText("one-movies")
+        tab("Фильмы").assertIsSelected()
+        compose.runOnIdle { assertTrue(pages.back()) }
+        awaitText("one-all")
+        pager.performTouchInput { swipeRight() }
+        compose.runOnIdle { assertFalse(pages.back()) }
+        tab("Главное").assertIsSelected()
     }
 
     @Test fun upperTabsSelectTheirOwnContent() {
@@ -221,6 +261,71 @@ class NativeUiTest {
         field.performImeAction()
         field.assertIsNotFocused()
         awaitText("Result Solaris")
+    }
+
+    @Config(qualifiers = "w1280dp-h800dp-land-mdpi")
+    @Test fun searchResultOpensOnceAcrossTabletRotationAndKeepsTheQuery() {
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(true)
+        val targets = mutableListOf<String>()
+        lateinit var pages: NativeScreens
+        lateinit var stage: CatalogStage
+        lateinit var web: View
+        compose.runOnIdle {
+            web = View(compose.activity).apply { visibility = View.GONE }
+            pages = NativeScreens(compose.activity, api, { path ->
+                targets.add(path)
+                stage.prepareTitle()
+            }, {})
+            stage = CatalogStage(pages.view, web)
+            compose.activity.setContentView(stage.view, FrameLayout.LayoutParams(1280, 800))
+            pages.activate("all")
+            pages.select("search")
+            pages.view.visibility = View.VISIBLE
+        }
+        awaitText("Trending")
+        val field = compose.onNode(hasSetTextAction())
+        field.performTouchInput { click() }
+        field.performTextInput("Series")
+        awaitText("Result Series")
+        compose.onNodeWithText("Result Series").performTouchInput { click() }
+
+        compose.runOnIdle {
+            assertTrue(stage.waiting)
+            assertTrue(stage.view.width > stage.view.height)
+            // MainActivity handles rotation in place, keeping both views attached.
+            stage.view.dispatchConfigurationChanged(Configuration(compose.activity.resources.configuration).apply {
+                orientation = Configuration.ORIENTATION_PORTRAIT
+                screenWidthDp = 800
+                screenHeightDp = 1280
+            })
+            stage.view.layoutParams = FrameLayout.LayoutParams(800, 1280)
+        }
+        compose.runOnIdle {
+            assertTrue(stage.view.width < stage.view.height)
+            assertTrue(stage.ignoreHistoryUpdate("/"))
+            assertEquals(View.VISIBLE, pages.view.visibility)
+            assertEquals(View.VISIBLE, web.visibility)
+            stage.showTitle()
+        }
+        // The fade runs on Android's ViewPropertyAnimator, outside the Compose test clock.
+        shadowOf(Looper.getMainLooper()).idleFor(2L * EnterMillis, TimeUnit.MILLISECONDS)
+        compose.runOnIdle {
+            assertEquals(View.GONE, pages.view.visibility)
+            assertEquals(View.VISIBLE, web.visibility)
+            assertFalse(stage.waiting)
+            // Back from the web title reactivates the current tab.
+            pages.activate(null)
+            pages.view.visibility = View.VISIBLE
+            web.visibility = View.GONE
+        }
+        awaitText("Result Series")
+        field.assertIsNotFocused()
+        assertEquals(listOf("/title/tmdb:tv:42"), targets)
+        compose.runOnIdle {
+            assertEquals("/search", pages.route)
+            assertTrue(pages.back())
+            assertEquals("/", pages.route)
+        }
     }
 
     @Config(qualifiers = "w800dp-h1280dp-port")

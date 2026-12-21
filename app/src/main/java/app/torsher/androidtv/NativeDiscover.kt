@@ -1,5 +1,7 @@
 package app.torsher.androidtv
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
@@ -54,11 +56,19 @@ internal suspend fun optionalData(load: suspend () -> JSONObject): JSONObject? =
     null
 }
 
-internal data class DiscoveryPick(val card: JSONObject, val info: JSONObject?)
+internal data class DiscoveryPick(val card: JSONObject, val info: JSONObject?) {
+    val id get() = card.getString("id")
+    fun field(key: String) = info?.valueOfField(key).orEmpty().ifBlank { card.valueOfField(key) }
+    val image get() = field("backdrop").ifBlank { field("poster") }
+}
 
-internal suspend fun NativeCatalog.randomPick(
-    params: Map<String, String>, previous: String, recent: Set<String> = emptySet()
-): DiscoveryPick? {
+internal suspend fun NativeCatalog.randomPick(params: Map<String, String>, previous: String) =
+    randomPicks(params, previous, emptySet(), 1).firstOrNull()
+
+/** Reuse the current response. A short page must not trigger background catalog requests. */
+private suspend fun NativeCatalog.randomPicks(
+    params: Map<String, String>, previous: String, recent: Set<String>, count: Int = 3,
+): List<DiscoveryPick> {
     suspend fun page(n: Int) = get("/api/catalog/discover", params + mapOf(
         "sort" to "popularity", "page" to n.toString()
     ))
@@ -72,19 +82,24 @@ internal suspend fun NativeCatalog.randomPick(
     }.randomOrNull()
     val choice = batch.fresh() ?: firstPage.fresh()
         ?: (batch + firstPage).filterNot { it.getString("id") == previous }.randomOrNull()
-        ?: firstPage.randomOrNull() ?: return null
-    return DiscoveryPick(choice, null)
+        ?: firstPage.randomOrNull() ?: return emptyList()
+    val firstPick = DiscoveryPick(choice, null)
+    if (count == 1) return listOf(firstPick)
+    val extra = (batch + firstPage).distinctBy { it.getString("id") }.filter {
+        val id = it.getString("id")
+        id != firstPick.id && id != previous && id !in recent
+    }.shuffled().take(count - 1)
+    return listOf(firstPick) + extra.map { DiscoveryPick(it, null) }
 }
 
 @Composable
 private fun PickResult(api: NativeCatalog, pick: DiscoveryPick, open: (String) -> Unit) {
     val card = pick.card
     val info = pick.info
-    fun field(key: String) = info?.valueOfField(key).orEmpty().ifBlank { card.valueOfField(key) }
-    val image = field("backdrop").ifBlank { field("poster") }
+    val image = pick.image
     val score = (info.objects("ratings") + card.objects("ratings") + card.objects("posterRatings"))
         .firstOrNull { it.optString("source").equals("tmdb", true) }?.valueOfField("value")
-    val meta = listOf(field("year"), if (field("kind") == "movie") "Фильм" else "Сериал",
+    val meta = listOf(pick.field("year"), if (pick.field("kind") == "movie") "Фильм" else "Сериал",
         if (score.isNullOrBlank()) "" else "TMDB $score").filter(String::isNotBlank).joinToString(" · ")
     Box(Modifier.fillMaxSize().clip(RoundedCornerShape(20.dp)).background(Palette.surface)
         .clickable(role = Role.Button) { open(card.getString("id")) }) {
@@ -92,11 +107,12 @@ private fun PickResult(api: NativeCatalog, pick: DiscoveryPick, open: (String) -
         Box(Modifier.matchParentSize().background(Brush.verticalGradient(
             0f to Color.Transparent, 0.48f to Color.Black.copy(alpha = .30f), 1f to Color(0xFA050608)
         )))
-        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(16.dp),
+        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(16.dp)
+            .animateContentSize(tween(EnterMillis), alignment = Alignment.BottomStart),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Label(field("title"), 22, bold = true, lines = 2, color = Color.White)
+            Label(pick.field("title"), 22, bold = true, lines = 2, color = Color.White)
             Label(meta, 14, color = Palette.accentFill, lines = 1)
-            val summary = field("overview")
+            val summary = pick.field("overview")
             if (summary.isNotBlank()) Label(summary, 14, lines = 2, color = Color.White)
         }
     }
@@ -151,6 +167,7 @@ fun NativeDiscover(api: NativeCatalog, open: (String) -> Unit, fallback: () -> U
             "genre" to genre, "decade" to decade, "rating" to rating).filterValues { it.isNotBlank() }
     }
     var history by remember(api, viewer, filters) { mutableStateOf(emptyList<DiscoveryPick>()) }
+    var upcoming by remember(api, viewer, filters) { mutableStateOf(emptyList<DiscoveryPick>()) }
     val result = history.lastOrNull()
     var returning by remember(viewer, filters) { mutableStateOf(false) }
     var message by remember(viewer, filters, round) { mutableStateOf("") }
@@ -191,20 +208,31 @@ fun NativeDiscover(api: NativeCatalog, open: (String) -> Unit, fallback: () -> U
             else genreFailed = true
         }
     }
+    LaunchedEffect(api, user, upcoming) {
+        if (user == null) return@LaunchedEffect
+        for (candidate in upcoming) {
+            val small = previewPath(candidate.image) ?: continue
+            api.checkEpoch(user.epoch)
+            api.image(small)
+        }
+    }
     LaunchedEffect(api, user, round, filters) {
         if (user == null) return@LaunchedEffect
         try {
-            val lastId = result?.card?.getString("id").orEmpty()
-            val pick = api.randomPick(filters, lastId, history.mapTo(mutableSetOf()) { it.card.getString("id") })
+            val lastId = result?.id.orEmpty()
+            val batch = upcoming.ifEmpty { api.randomPicks(filters, lastId, history.mapTo(mutableSetOf()) { it.id }) }
+            api.checkEpoch(user.epoch)
+            val pick = batch.firstOrNull()
             if (pick == null) {
                 message = "Ничего не нашлось. Попробуй изменить фильтры."
-            } else if (pick.card.getString("id") == lastId) {
+            } else if (pick.id == lastId) {
                 message = "Других вариантов пока нет."
             } else {
                 returning = false
+                upcoming = batch.drop(1)
                 history = history.takeLast(9) + pick
                 loading = false
-                val details = optionalData { api.title(pick.card.getString("id"), user) }
+                val details = optionalData { api.title(pick.id, user) }
                 if (details != null && history.lastOrNull() === pick) {
                     history = history.dropLast(1) + pick.copy(info = details)
                 }
@@ -222,6 +250,7 @@ fun NativeDiscover(api: NativeCatalog, open: (String) -> Unit, fallback: () -> U
     val ready = user != null && !loading && (genre.isBlank() || genres != null)
     fun next() {
         if (!ready || loading) return
+        returning = false
         loading = true
         round++
     }
@@ -272,8 +301,8 @@ fun NativeDiscover(api: NativeCatalog, open: (String) -> Unit, fallback: () -> U
     val recommendation: @Composable (Modifier) -> Unit = { modifier ->
         Box(modifier.clip(RoundedCornerShape(20.dp)).background(Palette.surface),
             contentAlignment = Alignment.Center) {
-            val current = result
-            if (current != null && !blocked) {
+            val current = result.takeUnless { loading && upcoming.isEmpty() }
+            if (!blocked && (loading || current != null)) {
                 PickCarousel(current, ready, history.size > 1, returning, ::next, previous = {
                     if (!loading && history.size > 1) {
                         returning = true
@@ -282,7 +311,7 @@ fun NativeDiscover(api: NativeCatalog, open: (String) -> Unit, fallback: () -> U
                     }
                 }) { card ->
                     PickResult(api, card) { id ->
-                        if (history.lastOrNull()?.card?.getString("id") == id) open(id)
+                        if (!loading && history.lastOrNull()?.id == id) open(id)
                     }
                 }
                 if (message.isNotBlank()) {

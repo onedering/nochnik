@@ -16,13 +16,21 @@
     }
   }
   const players = new WeakSet();
+  const overlays = '.panel, .side-panel, .options, .player__sources, .player__room-status, [role="dialog"]';
+  const blocked = () => Array.from(root.querySelectorAll(overlays)).some(el => el.getClientRects().length);
+  const onControl = target => target.closest('button,a,input,select,textarea,[role="button"],[role="slider"],[data-focusable]');
+  const stopBubble = event => event.stopPropagation();
+  window.ttPlayerCanAdjust = (x,y) => {
+    const target = document.elementFromPoint(x,y);
+    const player = target?.closest('.player');
+    return !!player?.querySelector('.osd button.timeline') && !blocked() && !onControl(target)
+      && !target.closest('.osd__buttons,.timeline,.tt-transport');
+  };
   function bindGestures(player) {
     if (players.has(player)) return;
     players.add(player);
     let tap = null, pointer = 0;
     const clear = () => { if (tap) clearTimeout(tap.timer); tap = null; };
-    const blocked = () => root.querySelector('.panel, .side-panel, .options, .player__sources, .player__room-status, [role="dialog"]');
-    const onControl = target => target.closest('button,a,input,select,textarea,[role="button"],[role="slider"],[data-focusable]');
     // The WebView synthesizes a mouse move before a touch click. Let only the
     // completed tap reveal controls. Preserve pointer navigation with a mouse.
     player.addEventListener('mousemove', event => {
@@ -32,12 +40,21 @@
     player.addEventListener('pointercancel', clear);
     player.addEventListener('click', event => {
       const osd = player.querySelector('.osd');
-      if (!osd?.querySelector('button.timeline') || blocked() || onControl(event.target)) {
+      // Vue closes the panel synchronously. Keep this same click from reaching
+      // PlayerPage.onPointer after it has already cleared its panel state.
+      const panel = event.target.closest(overlays);
+      if (panel && player.contains(panel)) {
+        clear();
+        panel.addEventListener('click', stopBubble);
+        return;
+      }
+      if (!osd?.querySelector('button.timeline') || onControl(event.target)) {
         clear();
         return;
       }
       event.stopImmediatePropagation();
       event.preventDefault();
+      if (blocked()) { clear(); return; }
       const bounds = player.getBoundingClientRect();
       const fraction = (event.clientX - bounds.left) / Math.max(1,bounds.width);
       const side = fraction < 0.4 ? -1 : fraction > 0.6 ? 1 : 0;

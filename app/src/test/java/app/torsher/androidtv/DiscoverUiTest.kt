@@ -14,6 +14,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.swipeUp
+import kotlinx.coroutines.CompletableDeferred
 import java.util.concurrent.atomic.AtomicInteger
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -31,14 +32,18 @@ class DiscoverUiTest {
     private val details = AtomicInteger()
     private var opened = ""
 
-    private fun show(oneResult: Boolean = false) {
+    private fun show(oneResult: Boolean = false, batchSize: Int = 1, gate: CompletableDeferred<Unit>? = null) {
         val api = NativeCatalog("https://media.example", jsonLoader = { url ->
             when (url.path) {
                 "/api/profiles" -> JSONObject("""{"selected":true,"currentId":"one","items":[{"id":"one","language":"ru-RU"}]}""")
                 "/api/catalog/discover" -> {
                     val request = calls.incrementAndGet()
-                    val id = if (oneResult) 1 else request
-                    JSONObject("""{"items":[{"id":"m$id","kind":"movie","title":"Choice $id"}],"totalPages":1}""")
+                    gate?.await()
+                    val cards = (1..batchSize).joinToString(",") {
+                        val id = if (oneResult) 1 else (request - 1) * batchSize + it
+                        """{"id":"m$id","kind":"movie","title":"Choice $id"}"""
+                    }
+                    JSONObject("""{"items":[$cards],"totalPages":1}""")
                 }
                 "/api/catalog/trending" -> {
                     val cards = (1..6).joinToString(",") {
@@ -46,7 +51,7 @@ class DiscoverUiTest {
                     }
                     JSONObject("""{"items":[$cards]}""")
                 }
-                "/api/catalog/titles/m1", "/api/catalog/titles/m2" -> {
+                "/api/catalog/titles/m1", "/api/catalog/titles/m2", "/api/catalog/titles/m3" -> {
                     details.incrementAndGet()
                     JSONObject("""{"overview":"About ${url.path.substringAfterLast('/')}"}""")
                 }
@@ -75,16 +80,59 @@ class DiscoverUiTest {
     @Config(qualifiers = "ru-w1280dp-h740dp-land")
     @Test fun tabletAutoPicksAndRepeats() = exercise()
 
-    @Test fun swipeRightPicksAnotherAndSwipeLeftRestoresDetailsWithoutRefetching() {
+    @Test fun placeholderKeepsCardBoundsUntilTheDelayedCatalogArrives() {
+        val gate = CompletableDeferred<Unit>()
+        show(gate = gate)
+        compose.waitUntil(5_000) { calls.get() == 1 }
+        val placeholder = compose.onNodeWithTag("pick-loading").assertIsDisplayed()
+        val bounds = placeholder.fetchSemanticsNode().boundsInRoot
+        placeholder.performTouchInput { swipeLeft() }
+        assertEquals(1, calls.get())
+        gate.complete(Unit)
+        awaitCard("About m1")
+        placeholder.assertDoesNotExist()
+        assertEquals(bounds, compose.onNodeWithTag("discovery-pick").fetchSemanticsNode().boundsInRoot)
+    }
+
+    @Test fun twoPreparedSuggestionsNeedNoExtraCatalogFetchAndFiltersDiscardTheQueue() {
+        show(batchSize = 3)
+        val pick = compose.onNodeWithTag("discovery-pick")
+        val seen = mutableSetOf<Int>()
+        repeat(3) { i ->
+            if (i > 0) pick.performTouchInput { swipeLeft() }
+            compose.waitUntil(5_000) { details.get() == i + 1 }
+            compose.waitForIdle()
+            val id = (1..3).single { compose.onAllNodesWithText("Choice $it").fetchSemanticsNodes().isNotEmpty() }
+            assertTrue(seen.add(id))
+            compose.onNodeWithTag("pick-loading").assertDoesNotExist()
+            assertEquals(1, calls.get())
+        }
+        pick.performTouchInput { swipeLeft() }
+        compose.waitUntil(5_000) { calls.get() == 2 }
+        compose.onNodeWithText("Фильмы").performClick()
+        compose.onNodeWithText("Сериалы").performClick()
+        compose.waitUntil(5_000) { calls.get() == 3 }
+        compose.waitForIdle()
+        assertTrue((7..9).any { compose.onAllNodesWithText("Choice $it").fetchSemanticsNodes().isNotEmpty() })
+    }
+
+    @Test fun swipeLeftPicksAnotherAndSwipeRightRestoresDetailsWithoutRefetching() = checkHistory()
+
+    @Config(qualifiers = "ru-w1280dp-h740dp-land")
+    @Test fun tabletSwipeLeftAndRightUsesTheSameHistory() = checkHistory()
+
+    private fun checkHistory() {
         show()
         awaitCard("About m1")
         val pick = compose.onNodeWithTag("discovery-pick")
         pick.performTouchInput { swipeRight() }
+        compose.runOnIdle { assertEquals(1, calls.get()) }
+        pick.performTouchInput { swipeLeft() }
         awaitCard("About m2")
         compose.onNodeWithText("Choice 2").assertIsDisplayed()
         assertEquals("", opened)
 
-        pick.performTouchInput { swipeLeft() }
+        pick.performTouchInput { swipeRight() }
         awaitCard("About m1")
         compose.onNodeWithText("Choice 1").assertIsDisplayed()
         assertEquals("", opened)
@@ -121,9 +169,9 @@ class DiscoverUiTest {
         show(oneResult = true)
         awaitCard("About m1")
         val pick = compose.onNodeWithTag("discovery-pick")
-        pick.performTouchInput { swipeLeft() }
-        compose.runOnIdle { assertEquals(1, calls.get()) }
         pick.performTouchInput { swipeRight() }
+        compose.runOnIdle { assertEquals(1, calls.get()) }
+        pick.performTouchInput { swipeLeft() }
         awaitCard("Других вариантов пока нет.")
         compose.onNodeWithText("About m1").assertIsDisplayed()
         pick.performTouchInput { click() }
@@ -140,7 +188,7 @@ class DiscoverUiTest {
         compose.onNodeWithText("Фильмы").performClick()
         compose.onNodeWithText("Сериалы").performClick()
         awaitCard("About m2")
-        compose.onNodeWithTag("discovery-pick").performTouchInput { swipeLeft() }
+        compose.onNodeWithTag("discovery-pick").performTouchInput { swipeRight() }
         compose.onNodeWithText("About m2").assertIsDisplayed()
         assertEquals(2, calls.get())
     }

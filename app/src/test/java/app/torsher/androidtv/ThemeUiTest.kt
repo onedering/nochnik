@@ -6,6 +6,7 @@ import android.view.View
 import android.widget.Button
 import android.widget.ImageView
 import android.widget.RadioButton
+import android.widget.Switch
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
@@ -110,6 +111,35 @@ class ThemeUiTest {
             assertEquals(2, changes)
             assertFalse(TouchTheme.isLight)
             assertEquals("https://example.invalid", ServerStore(activity).load())
+        }
+    }
+
+    @Test fun playerGesturesAreOptInAndPersistOnTheDevice() {
+        compose.runOnIdle {
+            val activity = compose.activity
+            fun openSwitch(page: ProfilePage): Switch {
+                page.openSettings()
+                return page.descendants.filterIsInstance<Switch>().single()
+            }
+            TouchTheme.restore(activity)
+            val page = ProfilePage(activity)
+            assertFalse(page.descendants.any { it is Switch })
+            val gestures = openSwitch(page)
+            assertFalse(gestures.isChecked)
+            assertTrue(gestures.text.contains("Слева — громкость, справа — яркость"))
+            assertTrue(gestures.isFocusable && gestures.isClickable)
+            assertTrue(gestures.minimumHeight >= 48 * activity.resources.displayMetrics.density)
+            assertFalse(PlayerPreferences.gesturesEnabled(activity))
+            gestures.performClick()
+            assertTrue(PlayerPreferences.gesturesEnabled(activity))
+            page.label("Светлая").performClick()
+            assertTrue(gestures.isChecked)
+            assertEquals(Palette.text.toArgb(), gestures.currentTextColor)
+            val restored = openSwitch(ProfilePage(activity).apply { guestMode = true })
+            assertTrue(restored.isVisible && restored.isChecked)
+            restored.performClick()
+            assertFalse(PlayerPreferences.gesturesEnabled(activity))
+            TouchTheme.setLight(activity, false)
         }
     }
 

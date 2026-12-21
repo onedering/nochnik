@@ -52,6 +52,14 @@ internal class PlaybackMetrics(
         seeking = true
     }
 
+    // A resumed stream may render its first frame at zero before the showcase seeks.
+    // Only the confirmed destination counts. Never include the requested position or source.
+    fun seekReady(requestedAtMs: Long) {
+        if (finished) return
+        val at = now()
+        report("mode=$mode event=seekReady seekMs=${at - requestedAtMs} fromLoadMs=${at - startedAt}")
+    }
+
     override fun onRenderedFirstFrame() {
         // Media3 can repeat this event after a seek or a surface change.
         if (finished || firstFrameMs != null) return

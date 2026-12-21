@@ -1,5 +1,25 @@
 # История изменений
 
+## [1.11.0 Preview 10](https://github.com/onedering/torsher-touch/releases/tag/v1.11.0-preview.10) · 21 декабря 2026
+
+### Русский
+
+- **Телефон и планшет.** Верхние вкладки теперь перелистываются за пальцем. При коротком движении страница возвращается на место. Нажатие на вкладку плавно переносит к выбранному разделу. В «Подборе» смахни карточку влево для нового варианта, вправо для возврата к предыдущему. Приложение готовит до двух вариантов заранее. Во время ожидания заглушка сохраняет размер карточки.
+- **Управление видео.** В полноэкранном плеере скрывается нижняя системная полоска. Исправили положение кнопок при исчезновении панели и выровняли метку перемотки. Касание фона после меню переключает видимость управления. При уходе на домашний экран играющее видео переходит в «Картинку в картинке», если Android разрешает этот режим.
+- **Жесты по желанию.** В разделе «Профиль → Настройки → Плеер» включи свайпы вверх и вниз. Слева меняется громкость мультимедиа, справа яркость окна плеера. По умолчанию жесты выключены.
+- **Плеер на Android и Android TV.** При временных сетевых ошибках плеер повторяет загрузку видео и сегментов HLS в текущем сеансе. В диагностике отдельно видно, сколько занял переход к нужному кадру после перемотки.
+- **Обновление.** Установи мобильный APK или APK с пометкой TV поверх предыдущей Preview той же платформы. Подпись сохранена. Нужен сервер Torsher 1.11.0.
+- **Проверки.** На эмуляторе проверили восстановление после четырёх ответов HTTP 503, переход в мини-окно при воспроизведении и обычное сворачивание на паузе. Воспроизведение 4K с сервера, обрыв Wi-Fi и режим «Картинка в картинке» на физических устройствах ещё предстоит проверить.
+
+### English
+
+- **Phones and tablets.** Swipe between the top tabs to move the page with your finger. A short drag snaps back. Tapping a tab smoothly slides to the selected section. In Picks, swipe left for a new suggestion and right to revisit the previous one. Touch prepares up to two suggestions ahead and reserves the card area while loading.
+- **Mobile video controls.** Full-screen video hides the navigation bar. Transport buttons stay centered while fading out and the seek handle lines up with progress. Tapping the background after closing a menu toggles controls. Going Home during playback enters picture-in-picture when allowed by Android.
+- **Optional gestures.** Enable vertical swipes under Profile → Settings → Player. Swipe on the left to change media volume or on the right to adjust brightness for this player window. Gestures are off by default.
+- **Android and Android TV playback.** The player retries video and HLS segment downloads in the current session after temporary network failures. Diagnostics now report how long it takes to reach the requested frame after a seek.
+- **Updating.** Install the mobile APK or the APK marked TV over the previous Preview for the same platform. The signing certificate is unchanged. Requires Torsher server 1.11.0.
+- **Testing.** Emulator tests confirmed recovery after four consecutive HTTP 503 responses, automatic picture-in-picture during playback and normal backgrounding when paused. Streaming 4K from the server, Wi-Fi interruptions and picture-in-picture still need testing on physical devices.
+
 ## [1.11.0 Preview 9](https://github.com/onedering/torsher-touch/releases/tag/v1.11.0-preview.9) · 21 декабря 2026
 
 - **Телефон и планшет** · установи `Torsher-Touch-1.11.0-preview9.apk` поверх предыдущей мобильной Preview. В «Подборе» свайп вправо по большой карточке даёт новый вариант, влево возвращает предыдущий. Остальные рекомендации и похожие тайтлы можно листать вниз плитками.

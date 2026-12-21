@@ -104,6 +104,21 @@ class PlaybackMetricsTest {
         assertEquals("mode=direct event=firstFrame firstFrameMs=250 startupBufferMs=50", reports.single())
     }
 
+    @Test fun reportResumeReadinessSeparatelyFromFrameZeroAndIgnoreLateConfirmation() {
+        val metrics = load(hls = true)
+        now = 1_100
+        metrics.onRenderedFirstFrame()
+        now = 1_300
+        metrics.seek()
+        now = 1_780
+        metrics.seekReady(1_300)
+        assertEquals("mode=hls event=seekReady seekMs=480 fromLoadMs=780", reports.last())
+        assertEquals(100L, metrics.firstFrameMs)
+        metrics.finish()
+        metrics.seekReady(1_300)
+        assertEquals(3, reports.size)
+    }
+
     @Test fun staleCallbacksCannotReportForAReplacedLoadAndErrorEndsNewLoadOnce() {
         val old = load()
         old.update(Player.STATE_BUFFERING, true)

@@ -279,7 +279,11 @@ html.native-video, html.native-video body { background: transparent }
   #app .player .osd__file { display:block; font-size:15px }
   #app .player .osd__status { display:none }
 }
-#app .osd--visible .tt-transport {
+/* Keep geometry through Torsher's opacity fade. Hidden descendants must not
+   re-enable hit testing with their own pointer-events declarations. */
+#app .player .osd:not(.osd--visible) *,
+#app .player__back-section:not(.player__back-section--visible) * { pointer-events:none !important }
+#app .osd .tt-transport {
   display:flex; position:absolute; top:50%; left:50%; transform:translate(-50%,-50%);
   align-items:center; gap:clamp(20px,7vw,72px); direction:ltr;
 }
@@ -297,7 +301,12 @@ html.native-video, html.native-video body { background: transparent }
 #app .player .osd__bottom { left:14px; right:14px; bottom:14px }
 #app .player .osd__times { font-size:13px; line-height:16px; margin:0 0 10px; flex-wrap:wrap; gap:5px }
 #app .player .timeline { height:44px; width:100% }
-#app .player .timeline__track { height:5px }
+#app .player .timeline__track { height:5px; margin-top:-2.5px; border-radius:3px }
+#app .player .timeline:focus .timeline__track { transform:none }
+#app .player .timeline__thumb {
+  width:14px; height:14px; left:-7px; margin-top:-7px; opacity:1;
+  background:var(--color-accent); box-shadow:0 1px 4px #0007;
+}
 
 /* Keep settings pinned. Scroll labels instead of letting the TV fitter collapse them. */
 #app .player .osd__buttons { display:flex; align-items:center; gap:8px; min-width:0 }

@@ -24,6 +24,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.hls.HlsMediaSource
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -40,6 +41,7 @@ class NativePlayer(
     val surface: SurfaceView,
     private val send: (String) -> Unit,
     private val onActiveChanged: (Boolean) -> Unit,
+    private val onPlaybackChanged: (Boolean) -> Unit = {},
 ) {
     private var player: ExoPlayer? = null
     private var metrics: PlaybackMetrics? = null
@@ -90,7 +92,14 @@ class NativePlayer(
         val clock = if (command.hls) NativeHlsClock() else null
         val current = MediaLoad(clock)
         media = current
-        val exo = ExoPlayer.Builder(context).build()
+        val dataSources = DefaultDataSource.Factory(context)
+        val sources = if (clock == null) {
+            DefaultMediaSourceFactory(dataSources)
+        } else {
+            HlsMediaSource.Factory(dataSources).setExtractorFactory(clock)
+        }
+        sources.setLoadErrorHandlingPolicy(PlaybackLoadPolicy)
+        val exo = ExoPlayer.Builder(context, sources).build()
         // The showcase owns explicit subtitles, including text from HLS sidecars.
         // Don't let a forced/default MKV track start a second renderer in Media3.
         exo.trackSelectionParameters = playbackTracks(exo.trackSelectionParameters)
@@ -104,15 +113,7 @@ class NativePlayer(
         if (!wasActive) onActiveChanged(true)
         ticker.post(tick)
         state.events += "emptied"
-        val item = MediaItem.fromUri(command.url)
-        if (clock == null) {
-            exo.setMediaItem(item)
-        } else {
-            val source = HlsMediaSource.Factory(DefaultDataSource.Factory(context))
-                .setExtractorFactory(clock)
-                .createMediaSource(item)
-            exo.setMediaSource(source)
-        }
+        exo.setMediaItem(MediaItem.fromUri(command.url))
         exo.prepare()
         publish()
     }
@@ -220,6 +221,7 @@ class NativePlayer(
         player = null
         ticker.removeCallbacks(tick)
         surface.keepScreenOn = false
+        onPlaybackChanged(false)
         val started = SystemClock.elapsedRealtime()
         exo.release()
         val elapsed = SystemClock.elapsedRealtime() - started
@@ -304,6 +306,9 @@ class NativePlayer(
                 pendingSeek = null
                 state.seeking = false
                 state.events += "seeked"
+                if (queuedSeek == null && state.error == null && exo.playbackState == Player.STATE_READY) {
+                    metrics?.seekReady(request.startedAtMs)
+                }
                 if (clock != null) state.tsOffset = if (hasVideo) frame?.tsOffset else clock.offsetSeconds()
             }
         } else if (request == null && clock != null) {
@@ -357,6 +362,7 @@ class NativePlayer(
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             // Экран держим, пока кадры идут: пауза на час отдаёт его системе
             surface.keepScreenOn = isPlaying
+            onPlaybackChanged(isPlaying)
             if (isPlaying) {
                 state.ended = false
                 state.events += "playing"
@@ -409,7 +415,7 @@ internal class PendingSeek(
     val requestedMs: Long,
     private val previousPositionMs: Long,
     private val previousFrame: NativeFrame?,
-    private val startedAtMs: Long,
+    val startedAtMs: Long,
 ) {
     var processed = false
 

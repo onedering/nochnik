@@ -20,7 +20,37 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PlaybackDeviceTest {
-    @Test fun playMkvThenHlsOnTheSameSurface() {
+    @Test fun playMkvThenHlsOnTheSameSurface() = withSurface { scenario, surface, files ->
+        for (name in listOf("fixture.mkv", "playlist.m3u8")) {
+            val file = File(files, name)
+            assertTrue("Missing $name", file.length() > 0)
+            play(scenario, surface, Uri.fromFile(file))
+        }
+    }
+
+    @Test fun resumeDirectAfterFourTransientFailures() = withSurface { scenario, surface, files ->
+        PlaybackOrigin(files, "fixture.mkv").use { origin ->
+            play(scenario, surface, origin.uri("fixture.mkv"))
+            assertEquals(4, origin.failures)
+        }
+    }
+
+    @Test fun resumeHlsAfterFourFailedSegmentReads() = withSurface { scenario, surface, files ->
+        PlaybackOrigin(files, "segment.ts").use { origin ->
+            play(scenario, surface, origin.uri("playlist.m3u8"))
+            assertEquals(4, origin.failures)
+        }
+    }
+
+    @Test fun continuePastAnUnavailableSecondSegmentWithoutRestartingHls() = withSurface { scenario, surface, files ->
+        PlaybackOrigin(files, "next.ts").use { origin ->
+            play(scenario, surface, origin.uri("playlist.m3u8"), playThroughSeconds = 13.0)
+            assertEquals(4, origin.failures)
+            assertEquals(1, origin.playlists)
+        }
+    }
+
+    private fun withSurface(block: (ActivityScenario<ComponentActivity>, SurfaceView, File) -> Unit) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val assets = instrumentation.context.assets
         val directory = File(instrumentation.targetContext.cacheDir, "playback")
@@ -44,14 +74,18 @@ class PlaybackDeviceTest {
                 activity.setContentView(surface)
             }
             assertTrue("No video surface", created.await(15, TimeUnit.SECONDS))
-            play(scenario, surface, File(directory, "fixture.mkv"), hls = false)
-            play(scenario, surface, File(directory, "playlist.m3u8"), hls = true)
+            block(scenario, surface, directory)
         }
     }
 
-    private fun play(scenario: ActivityScenario<ComponentActivity>, surface: SurfaceView, file: File, hls: Boolean) {
-        val name = file.name
-        assertTrue("Missing $name", file.length() > 0)
+    private fun play(
+        scenario: ActivityScenario<ComponentActivity>,
+        surface: SurfaceView,
+        uri: Uri,
+        playThroughSeconds: Double = 0.0,
+    ) {
+        val name = requireNotNull(uri.lastPathSegment)
+        val hls = name.endsWith(".m3u8")
         val states = LinkedBlockingQueue<JSONObject>()
         var active = false
         lateinit var player: NativePlayer
@@ -78,7 +112,7 @@ class PlaybackDeviceTest {
         try {
             val start = SystemClock.elapsedRealtime()
             scenario.onActivity {
-                player.handle(PlayerCommand.Load(Uri.fromFile(file).toString(), name, hls))
+                player.handle(PlayerCommand.Load(uri.toString(), name, hls))
                 assertTrue(active)
                 player.handle(PlayerCommand.Play)
             }
@@ -88,7 +122,7 @@ class PlaybackDeviceTest {
             scenario.onActivity {
                 firstFrameMs = checkNotNull(player.firstFrameMs) { "Missing rendered frame for $name" }
                 assertTrue(firstFrameMs in 0L..(SystemClock.elapsedRealtime() - start))
-                Log.i("PlaybackDeviceTest", "$name firstFrameMs=$firstFrameMs")
+                Log.i("PlaybackDeviceTest", "${uri.scheme} $name firstFrameMs=$firstFrameMs")
                 player.handle(PlayerCommand.Pause)
             }
             await("pause") { it.getBoolean("paused") && !it.getBoolean("playing") }
@@ -100,6 +134,19 @@ class PlaybackDeviceTest {
             if (hls) assertTrue(seek.getDouble("tsOffset").isFinite())
             scenario.onActivity { player.handle(PlayerCommand.Play) }
             await("resumed playback") { it.getBoolean("playing") && it.getDouble("time") > 6.5 }
+            scenario.onActivity {
+                player.pauseForBackground()
+                player.handle(PlayerCommand.Play)
+            }
+            val hidden = await("background") { !it.getBoolean("foreground") && it.getBoolean("paused") }
+            scenario.onActivity { player.resumeToForeground() }
+            val shown = await("foreground") { it.getBoolean("foreground") }
+            assertTrue(shown.getBoolean("paused"))
+            assertEquals(hidden.getDouble("time"), shown.getDouble("time"), 0.25)
+            scenario.onActivity { player.handle(PlayerCommand.Play) }
+            await("foreground playback") {
+                it.getBoolean("playing") && it.getDouble("time") > maxOf(shown.getDouble("time"), playThroughSeconds)
+            }
             scenario.onActivity { assertEquals(firstFrameMs, player.firstFrameMs) }
         } finally {
             scenario.onActivity {
