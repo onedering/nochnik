@@ -8,7 +8,6 @@ import androidx.activity.ComponentActivity
 import android.graphics.Color
 import android.net.Uri
 import android.view.KeyEvent
-import android.webkit.CookieManager
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -18,7 +17,10 @@ import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import java.net.URI
+import java.net.SocketException
+import java.net.SocketTimeoutException
 import kotlin.coroutines.resume
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -63,6 +65,7 @@ class Showcase(
     }
 
     val view = WebView(context)
+    internal val cookies = TouchAccounts(context, base).attach(view)
     private val trailers = TrailerLaunch(context)
 
     fun openTrailer(): Boolean {
@@ -120,7 +123,7 @@ class Showcase(
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
             WebViewCompat.addWebMessageListener(view, BRIDGE_OBJECT, setOf(origin)) { _, message, _, isMainFrame, replyProxy ->
                 val parsed = message.data?.let(::parseShowcaseMessage)
-                if (isMainFrame && parsed != null) {
+                if (!destroyed && isMainFrame && parsed != null) {
                     if (parsed == ShowcaseMessage.Ready) reply = replyProxy
                     events.onMessage(parsed)
                 }
@@ -202,17 +205,19 @@ class Showcase(
 
     internal suspend fun renewHomeSession(): Boolean = withContext(Dispatchers.Main.immediate) {
         sessionRenewal.withLock {
-            if (destroyed || tv) return@withLock false
-            val page = view.url ?: return@withLock false
+            if (tv) return@withLock false
+            if (destroyed) throw CancellationException("Showcase closed")
+            val page = view.url ?: throw CancellationException("Showcase closed")
             val root = URI("$base/")
-            val current = serverPage(base, page) ?: return@withLock false
+            val current = serverPage(base, page) ?: throw CancellationException("Showcase navigated")
             if (current.rawPath != root.rawPath || current.fragment?.substringBefore('?') in
-                setOf("/connect", "/profiles", "/guest/login")) return@withLock false
+                setOf("/connect", "/profiles", "/guest/login")) throw CancellationException("Showcase navigated")
             val refreshUrl = root.resolve("api/auth/refresh").toASCIIString()
             val owner = withContext(Dispatchers.IO) {
-                hasOwnerRefreshCookie(CookieManager.getInstance().getCookie(refreshUrl))
+                hasOwnerRefreshCookie(cookies.getCookie(refreshUrl))
             }
-            if (!owner || destroyed || view.url != page) return@withLock false
+            if (destroyed || view.url != page) throw CancellationException("Showcase navigated")
+            if (!owner) return@withLock false
 
             // WebView owns the HttpOnly cookies. Probe first in case it already renewed the owner session.
             val start = """
@@ -226,29 +231,43 @@ class Showcase(
                     const options = {credentials: 'same-origin', cache: 'no-store', redirect: 'error', signal: controller.signal};
                     fetch(${JSONObject.quote(root.resolve("api/profiles").toASCIIString())}, options).then(response =>
                         response.status === 401 ? fetch(refresh, {...options, method: 'POST'}) : response
-                    ).then(response => state.result = response.ok, () => state.result = false)
+                    ).then(response => state.result = response.status, () => state.result = 0)
                         .finally(() => clearTimeout(timer));
                     return true;
                 })()
             """.trimIndent()
-            try {
+            val status = try {
                 withTimeoutOrNull(7_000) {
-                    if (evaluate(start) != "true") return@withTimeoutOrNull false
+                    if (evaluate(start) != "true") throw CancellationException("Showcase navigated")
                     while (!destroyed && view.url == page) {
-                        when (evaluate("window.touchHomeSessionRenewal && window.touchHomeSessionRenewal.result")) {
-                            "true" -> return@withTimeoutOrNull true
-                            "false" -> return@withTimeoutOrNull false
-                        }
+                        evaluate("window.touchHomeSessionRenewal && window.touchHomeSessionRenewal.result")
+                            ?.toIntOrNull()?.let { return@withTimeoutOrNull it }
                         delay(125)
                     }
-                    false
-                } ?: false
+                    throw CancellationException("Showcase navigated")
+                } ?: throw SocketTimeoutException("Session check timed out")
             } finally {
                 if (!destroyed && view.url == page) view.evaluateJavascript(
                     "window.touchHomeSessionRenewal && window.touchHomeSessionRenewal.controller.abort()", null,
                 )
             }
+            when (status) {
+                in 200..299 -> true
+                401 -> false
+                0 -> throw SocketException("Session check interrupted")
+                else -> throw NativeCatalog.Failure(status)
+            }
         }
+    }
+
+    internal fun recheckExpiredSession() {
+        // Let the stock guard choose the login route for the current viewer.
+        view.evaluateJavascript(
+            "if (window.touchNavigate && !window.touchCheckingSession) {" +
+                "window.touchCheckingSession = true;" +
+                "window.touchNavigate('/connect').finally(() => window.touchCheckingSession = false);" +
+                "}", null,
+        )
     }
 
     private suspend fun evaluate(script: String): String? = suspendCancellableCoroutine { result ->
@@ -257,6 +276,7 @@ class Showcase(
 
     fun destroy() {
         destroyed = true
+        flushSessionCookies(cookies)
         trailers.cancel()
         view.destroy()
     }

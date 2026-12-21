@@ -24,6 +24,7 @@ jobs:
     timeout-minutes: 35
     outputs:
       release: ${{ steps.candidate.outputs.release }}
+      signed_commit: ${{ steps.candidate.outputs.signed_commit }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -88,7 +89,17 @@ jobs:
           if [[ -n "$BASE" && ! "$BASE" =~ ^0+$ ]]; then
             changes=$(git diff --name-only "$BASE" HEAD -- downloads/SHA256SUMS.txt)
           fi
-          if [[ -n "${changes:-}" || "$MANUAL_RELEASE" == true ]]; then
+          if [[ "$GITHUB_REPOSITORY" == onedering/torsher-touch && "$GITHUB_REF" == refs/heads/main &&
+                ( -n "${changes:-}" || "$MANUAL_RELEASE" == true ) ]]; then
+            # The signed APKs are isolated from the source branch. Check both pairs
+            # against the manifest before passing the candidate to the emulator.
+            revision=$(git rev-parse --verify refs/remotes/origin/release-apks)
+            while read -r digest file extra; do
+              [[ "$digest" =~ ^[0-9a-f]{64}$ && -z "$extra" ]]
+              [[ "$file" =~ ^Torsher-Touch-(TV-)?[0-9][0-9a-z.-]*\.apk$ ]]
+              git show "$revision:$file" > "downloads/$file"
+            done < <(tail -n 4 downloads/SHA256SUMS.txt)
+            echo "signed_commit=$revision" >> "$GITHUB_OUTPUT"
             python3 tests/preview.py > "$RUNNER_TEMP/candidates"
             mapfile -t pair < "$RUNNER_TEMP/candidates"
             apk=${pair[0]}
@@ -150,6 +161,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: onedering/torsher-touch
           REV: ${{ github.sha }}
+          SIGNED_REV: ${{ needs.verify.outputs.signed_commit }}
         run: |
           set -euo pipefail
           base="https://raw.githubusercontent.com/$GH_REPO/$REV"
@@ -170,8 +182,10 @@ jobs:
           tv="${apk/Torsher-Touch-/Torsher-Touch-TV-}"
           read -r tv_sha tv_file extra < <(tail -n 1 SHA256SUMS.txt)
           [[ "$tv_sha" =~ ^[0-9a-f]{64}$ && "$tv_file" == "$tv" && -z "$extra" ]]
-          curl -fsSL --retry 3 "$base/downloads/$apk" -o "$apk"
-          curl -fsSL --retry 3 "$base/downloads/$tv" -o "$tv"
+          [[ "$SIGNED_REV" =~ ^[0-9a-f]{40}$ ]]
+          signed="https://raw.githubusercontent.com/$GH_REPO/$SIGNED_REV"
+          curl -fsSL --retry 3 "$signed/$apk" -o "$apk"
+          curl -fsSL --retry 3 "$signed/$tv" -o "$tv"
           sha256sum -c SHA256SUMS.txt
           curl -fsSL --retry 3 "$base/CHANGELOG.md" -o changelog
           awk -v tag="/tag/$tag)" '/^## / { if (printing) exit; printing=index($0,tag)>0; next } printing' changelog > notes

@@ -18,7 +18,16 @@ cd torsher-touch
 
 ## Локальные проверки
 
-При первом запуске Robolectric загружает среду Android 15 (API 35). Команды для целевых тестов, Chromium и контрольных замеров приведены в [AGENTS.md](AGENTS.md). Для проверки имён, порядка версий и подписи запусти `python3 -B tests/test_preview.py`.
+При первом запуске Robolectric загружает среду Android 15 (API 35). Для проверки экрана выбора аккаунтов используй `./gradlew :app:testDebugUnitTest --tests '*AccountChooserTest'`. Для сравнения с изображениями в `app/src/test/resources/visual` выбери `'*VisualRegressionTest'`. Для проверки имён, порядка версий и подписи запусти `python3 -B tests/test_preview.py`.
+
+На эмуляторе Android 15 запускай `./gradlew :app:connectedDebugAndroidTest`. Тесты потокового видео используют синтетические файлы и локальный HTTP-сервер. Для замера другого ролика помести данные в закрытый кэш пакета `local.torsher.touch.debug` под именами `bench/fixture.mkv`, `bench/playlist.m3u8` и `bench/segment.ts`. Обе версии должны содержать как минимум восемь секунд видео с перемоткой. После установки тестовых APK запусти
+
+```sh
+adb shell am instrument -w -e class app.torsher.androidtv.PlaybackDeviceTest#playMkvThenHlsOnTheSameSurface -e playbackBench true local.torsher.touch.debug.test/androidx.test.runner.AndroidJUnitRunner
+adb logcat -d -s PlaybackDeviceTest:I
+```
+
+Ключ `-e playbackMode direct` или `-e playbackMode hls` выбирает один режим. Сопоставляй первый кадр, продвижение воспроизведения, запас буфера, память и пропущенные кадры. Результаты эмулятора зависят от его программного декодера.
 
 ## Нумерация Touch
 
@@ -31,13 +40,15 @@ cd torsher-touch
 | `v1.11.0-002` | `Torsher-Touch-1.11.0-002.apk` | Стабильный |
 | `v1.12.0-001` | `Torsher-Touch-1.12.0-001.apk` | Новая база |
 
-У ТВ используется префикс `Torsher-Touch-TV-`. Номера беты от 1 до 98 указывай без начальных нулей. Для выпуска на GitHub собери оба варианта с прежней подписью и подготовь файлы в новом каталоге.
+У ТВ используется префикс `Torsher-Touch-TV-`. Номера беты от 1 до 98 указывай без начальных нулей. Для выпуска на GitHub собери оба варианта с прежней подписью и скачай предыдущую пару из Releases в `downloads` для сверки с манифестом и подготовь файлы в новом каталоге.
 
 ```sh
 python3 -B tests/preview.py --stage ../touch-1.11.0-001
 ```
 
-Скрипт сверяет сертификаты и версии с предыдущей парой, формирует два APK и SHA256SUMS.txt. На этапе подготовки `downloads` остаётся без изменений. Для публикации добавь в CHANGELOG.md описание на двух языках со ссылкой на тег, перенеси копии подписанных APK в `downloads`, допиши обе строки в конец `downloads/SHA256SUMS.txt` и запусти `python3 -B tests/preview.py`. После обновления main GitHub Actions повторяет проверки и создаёт выпуск. Только стабильный выпуск получает статус Latest.
+Скрипт проверяет подписи и возрастание версии обоих приложений. Добавь описание на русском и английском в CHANGELOG.md, скопируй новые APK в локальный каталог `downloads` и добавь две строки в `downloads/SHA256SUMS.txt`. Сначала укажи телефон, затем ТВ. Выполни `python3 -B tests/preview.py`.
+
+Ветка `release-apks` содержит только подписанные APK предыдущей и новой версий. Обнови её перед отправкой манифеста в main. В основной ветке хранятся исходники, тесты и контрольные суммы. CI проверяет обе пары, сравнивает содержимое новых APK со сборкой из исходников и запускает эмулятор. Публикация использует проверенную ревизию `release-apks`. Готовые пакеты доступны в [Releases](https://github.com/onedering/torsher-touch/releases). Только стабильный выпуск получает статус Latest.
 
 ## Проверка на устройстве
 

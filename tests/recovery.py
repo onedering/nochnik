@@ -11,6 +11,8 @@ fixture = """
 <div class="state"><button>Повторить</button></div></div></main>
 <script>
 let replies = [], calls = 0, clicks = 0;
+const messages = [];
+window.torsherBridge = {postMessage: value => messages.push(JSON.parse(value).type)};
 document.querySelector('button').onclick = () => ++clicks;
 let sent;
 window.fetch = async (input, options) => {
@@ -58,6 +60,14 @@ test = """
   await fetch('https://example.invalid/api/playback',{method:'POST',body:raw});
   check(sent === raw,'foreign playback');
   check(await request(profile,['offline',502,200]) === 200 && calls === 3,'network recovery');
+  const guest = './api/guests/me';
+  check(await request(guest,['offline',503,200]) === 200 && calls === 3,'guest recovery');
+  check(await request(guest,[401]) === 401 && calls === 1,'expired guest session');
+  replies = [503,200];
+  calls = 0;
+  const guestRead = fetch(guest).catch(error=>error.name);
+  await fetch('./api/guests/signout',{method:'POST'});
+  check(await guestRead === 'AbortError' && calls === 2,'pending guest read after signout');
   check(await request('./api/mine/items?offset=10',[503,200]) === 200 && calls === 2,'mine');
   for (const status of [401,403,409]) {
     check(await request(profile,[status]) === status && calls === 1,'session');
@@ -73,9 +83,10 @@ test = """
   setTimeout(()=>owner.abort(),50);
   check(await interrupted.catch(e=>e.name)==='AbortError' && calls===1,'cancel');
   check(await request(profile,[503,503,503]) === 503 && calls === 3,'retry limit');
+  window.dispatchEvent(new Event('online'));
   await Promise.all([touchResume(),touchResume()]);
   await touchResume();
-  check(clicks === 1,'duplicate picker click');
+  check(clicks === 1 && messages.join() === 'network.online','duplicate picker click or missing online event');
   const active = {selected:true,currentId:'a'};
   const counts = {profileId:'a',counts:{watched:5}};
   replies = [active,counts,403];

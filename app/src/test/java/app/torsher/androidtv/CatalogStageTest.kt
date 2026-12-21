@@ -14,6 +14,13 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class CatalogStageTest {
+    @Test fun highBitrateReadAheadLeavesRoomForCatalogOnSmallHeaps() {
+        val mib = 1024 * 1024
+        assertEquals(16 * mib, playbackBufferTarget(48L * mib))
+        assertEquals(64 * mib, playbackBufferTarget(192L * mib))
+        assertNull(playbackBufferTarget(512L * mib))
+    }
+
     private val context = ApplicationProvider.getApplicationContext<Context>()
 
     @Test fun initialHomeHistoryCannotCancelTheFirstTitleOrHideALoginRedirect() {

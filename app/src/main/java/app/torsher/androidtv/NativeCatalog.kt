@@ -39,11 +39,27 @@ internal fun previewPath(path: String): String? {
     return "/api/img/$preview/$file"
 }
 
+internal fun displayArtworkPath(path: String, width: Int, height: Int): String {
+    val (size, file) = publicArtwork.matchEntire(path)?.destructured ?: return path
+    // Account for ContentScale.Crop on portrait posters and landscape backdrops.
+    val displaySize = when (size) {
+        "w342" -> if (width <= 185 && height <= 277) "w185" else size
+        "w780", "w1280" -> when {
+            width <= 300 && height <= 168 -> "w300"
+            width <= 780 && height <= 438 -> "w780"
+            else -> size
+        }
+        else -> size
+    }
+    return if (displaySize == size) path else "/api/img/$displaySize/$file"
+}
+
 /** One instance per normalized Torsher server. The WebView owns login and session renewal. */
 class NativeCatalog internal constructor(
     val base: String,
     private val jsonLoader: (suspend (URI) -> JSONObject)? = null,
     private val renewHomeSession: suspend () -> Boolean = { false },
+    private val onHomeSessionExpired: () -> Unit = {},
     private val cookieFor: (String) -> String? = { CookieManager.getInstance().getCookie(it) }
 ) {
     private fun encode(value: String) = URLEncoder.encode(value,"UTF-8").replace("+","%20")
@@ -244,7 +260,9 @@ class NativeCatalog internal constructor(
         }
     }
 
-    internal suspend fun viewer(): Viewer {
+    internal fun useGuestRoute() { guestRoute = true }
+
+    internal suspend fun viewer(keepGuest: Boolean = false): Viewer {
         val version = epoch.get()
         // Remember the successful route only. Every check still fetches the actual profile.
         var guest = guestRoute
@@ -252,10 +270,16 @@ class NativeCatalog internal constructor(
         val result = try {
             load()
         } catch (e: Failure) {
-            if (e.status !in listOf(401, 403, 404)) throw e
+            if ((keepGuest && guest) || e.status !in listOf(401, 403, 404)) throw e
             checkEpoch(version)
             guest = !guest
-            load()
+            try {
+                load()
+            } catch (other: Failure) {
+                // A server without the alternate route can return 403 or 404 for this probe.
+                if (keepGuest && other.status in listOf(401, 403, 404)) throw e
+                throw other
+            }
         }
         if (guest) {
             val profile = result.optJSONObject("profile") ?: throw Failure(403)
@@ -302,7 +326,7 @@ class NativeCatalog internal constructor(
             }
         }
         suspend fun load(bypassCache: Boolean): Home {
-            val active = reads.read { checkEpoch(version); viewer() }
+            val active = reads.read { checkEpoch(version); viewer(keepGuest = true) }
             synchronized(this) {
                 checkRevision()
                 if (!bypassCache) homes[mode]?.takeIf {
@@ -319,7 +343,7 @@ class NativeCatalog internal constructor(
                 get("/api/home", params)
             }
             payload.getJSONArray("rows")
-            if (bypassCache && reads.read { checkEpoch(version); viewer() } != active) throw Failure(409)
+            if (bypassCache && reads.read { checkEpoch(version); viewer(keepGuest = true) } != active) throw Failure(409)
             currentCoroutineContext().ensureActive()
             val page = Home(active, payload)
             synchronized(this) {
@@ -335,8 +359,20 @@ class NativeCatalog internal constructor(
         } catch (e: Failure) {
             // Re-read the selected viewer once after a conflict or owner session renewal.
             synchronized(this) { checkRevision() }
-            if (e.status != 409 && (e.status != 401 || !renewHomeSession())) throw e
-            return load(bypassCache = true)
+            if (e.status == 409) return load(bypassCache = true)
+            if (e.status != 401) throw e
+            val expired = if (!guestRoute && renewHomeSession()) {
+                try {
+                    return load(bypassCache = true)
+                } catch (retry: Failure) {
+                    if (retry.status != 401) throw retry
+                    retry
+                }
+            } else e
+            currentCoroutineContext().ensureActive()
+            synchronized(this) { checkRevision() }
+            onHomeSessionExpired()
+            throw expired
         }
     }
 
@@ -392,9 +428,21 @@ class NativeCatalog internal constructor(
 
     internal fun cachedImage(path: String): Bitmap? = artwork.get(path)
 
-    suspend fun image(path: String): Bitmap? {
-        if (path.isBlank()) return null
+    internal suspend fun imageForDisplay(path: String, displayPath: String): Bitmap? {
         val version = epoch.get()
+        cachedImage(displayPath)?.let { return it }
+        cachedImage(path)?.let { return it }
+        image(displayPath, version)?.let { return it }
+        val fallback = if (displayPath != path) path else previewPath(path)
+        return fallback?.let { image(it, version) }
+    }
+
+    suspend fun image(path: String): Bitmap? = image(path, epoch.get())
+
+    private suspend fun image(path: String, version: Long): Bitmap? {
+        if (path.isBlank()) return null
+        currentCoroutineContext().ensureActive()
+        checkEpoch(version)
         artwork.get(path)?.let { return it }
         return imageLocks[path.hashCode().and(imageLocks.lastIndex)].withLock {
             checkEpoch(version)

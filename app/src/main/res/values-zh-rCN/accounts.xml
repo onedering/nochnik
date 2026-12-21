@@ -1,0 +1,16 @@
+<resources>
+  <string name="accounts_webview">请更新 Android System WebView 以访问此账号。</string>
+  <string name="account_title">选择账号</string>
+  <string name="account_primary">主账号</string>
+  <string name="account_switch">切换账号</string>
+  <string name="account_current">当前账号</string>
+  <string name="account_default">默认账号</string>
+  <string name="account_current_default">当前 · 默认</string>
+  <string name="account_default_on">Torsher 启动时打开所选账号。</string>
+  <string name="account_default_off">Torsher 启动时询问要打开哪个账号。</string>
+  <string name="account_add">添加账号</string>
+  <string name="account_add_hint">为此设备上的账号输入名称，然后登录 Torsher。</string>
+  <string name="account_name">账号名称</string>
+  <string name="account_sign_in">继续登录</string>
+  <string name="account_back">返回账号列表</string>
+</resources>

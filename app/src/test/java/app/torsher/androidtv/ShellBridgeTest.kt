@@ -12,6 +12,7 @@ class ShellBridgeTest {
     @Test
     fun parsesShowcaseMessages() {
         assertEquals(ShowcaseMessage.Ready, parseShowcaseMessage("""{"type":"ready"}"""))
+        assertEquals(ShowcaseMessage.NetworkOnline, parseShowcaseMessage("""{"type":"network.online"}"""))
         assertEquals(ShowcaseMessage.BackUnhandled, parseShowcaseMessage("""{"type":"back.unhandled"}"""))
         assertEquals(ShowcaseMessage.ChangeServer, parseShowcaseMessage("""{"type":"server.change"}"""))
         assertEquals(

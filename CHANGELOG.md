@@ -1,5 +1,23 @@
 # История изменений
 
+## [1.11.0-001](https://github.com/onedering/torsher-touch/releases/tag/v1.11.0-001) · 21 декабря 2026
+
+### Русский
+
+- **Аккаунты на телефоне, планшете и ТВ.** При запуске можно выбрать сохранённый вход или назначить его по умолчанию. Смена доступна в профиле телефона и в меню Touch на ТВ. Каждому дополнительному аккаунту нужен отдельный вход и WebView с поддержкой нескольких профилей. На общем устройстве любой пользователь может выбрать сохранённый аккаунт.
+- **Восстановление соединения.** После сна или возвращения сети главная проверяет текущий профиль. При кратком обрыве загруженная лента остаётся на экране. Если доступ действительно истёк, входом управляет Torsher.
+- **Обложки и карточки.** Размер изображения выбирается под экран. Повторное открытие использует кэш. Для готовой карточки убрана обязательная пауза перед следующей проверкой.
+- **Плеер.** Уменьшен целевой объём предварительного чтения на устройствах с небольшой памятью. При ошибке инициализации Media3 может выбрать запасной декодер. На эмуляторе HEVC 4K с глубиной 10 бит пропускал кадры, прямое воспроизведение MKV завершилось ошибкой декодера. Проверка 4K на физическом устройстве остаётся открытой.
+- **Обновление с 1.11.0.** На телефоне открой «Профиль → О программе → Все выпуски». Старый клиент пропускает новый формат тегов. Установи нужный APK поверх текущего. Подпись GitHub сохранена, `001` обозначает номер сборки Touch для базы Torsher 1.11.0.
+
+### English
+
+- **Accounts on phones, tablets and TV.** Choose an account at startup or set a default. Switch in Profile on mobile or the Touch menu on TV. Each additional account needs a separate sign-in and multi-profile WebView support. Anyone with access to a shared device can select a saved account.
+- **Connection recovery.** Home checks the active profile on resume and when the network returns. Brief outages keep the loaded feed visible. Torsher handles sign-in when a session has expired.
+- **Artwork and details.** The app requests an image sized for its destination, reuses cached artwork and checks for ready title pages sooner.
+- **Playback.** Devices with small heaps have a lower read-ahead target. Media3 can try an alternative decoder if initialization fails. The emulator dropped frames with 10-bit HEVC 4K and its decoder failed on direct MKV playback. Physical 4K playback still needs testing.
+- **Updating from 1.11.0.** Open Profile → About → All releases on mobile. The old update checker skips numbered tags. Install the matching APK over the existing app. The GitHub signing certificate is unchanged. `001` is the Touch build number for Torsher 1.11.0.
+
 ## [1.11.0](https://github.com/onedering/torsher-touch/releases/tag/v1.11.0) · 21 декабря 2026
 
 ### Русский

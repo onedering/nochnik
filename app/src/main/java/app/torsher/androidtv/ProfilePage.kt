@@ -427,6 +427,7 @@ class ProfilePage @JvmOverloads constructor(
                             TouchAction.Videos -> R.drawable.nav_videos
                             TouchAction.Settings, TouchAction.ServerSettings -> R.drawable.nav_settings
                             TouchAction.Panel -> R.drawable.nav_panel
+                            TouchAction.Accounts -> R.drawable.nav_profile
                             TouchAction.Stock -> R.drawable.nav_home
                             TouchAction.Trailers -> R.drawable.nav_player
                             TouchAction.ImportRatings -> R.drawable.nav_mine
@@ -462,7 +463,11 @@ class ProfilePage @JvmOverloads constructor(
         }
         profile.group(R.string.nav_media, TouchAction.Mine, TouchAction.Library, TouchAction.Movies,
             TouchAction.Series, TouchAction.Catalog, TouchAction.Videos)
-        profile.group(R.string.nav_manage, TouchAction.Settings, TouchAction.Panel, TouchAction.GuestDevices)
+        if (supportsAccounts()) {
+            profile.group(R.string.nav_manage, TouchAction.Accounts, TouchAction.Settings, TouchAction.Panel, TouchAction.GuestDevices)
+        } else {
+            profile.group(R.string.nav_manage, TouchAction.Settings, TouchAction.Panel, TouchAction.GuestDevices)
+        }
         profile.group(R.string.touch_servers, TouchAction.Server)
         profile.addView(label(R.string.touch_about, 15f, TouchColors::muted).apply {
             gravity = Gravity.CENTER

@@ -1,0 +1,16 @@
+<resources>
+  <string name="accounts_webview">Обнови Android System WebView, чтобы открыть этот аккаунт.</string>
+  <string name="account_title">Выбери аккаунт</string>
+  <string name="account_primary">Основной</string>
+  <string name="account_switch">Сменить аккаунт</string>
+  <string name="account_current">Текущий аккаунт</string>
+  <string name="account_default">По умолчанию</string>
+  <string name="account_current_default">Текущий · По умолчанию</string>
+  <string name="account_default_on">Открывать выбранный аккаунт при запуске Torsher.</string>
+  <string name="account_default_off">Спрашивать, какой аккаунт открыть при запуске Torsher.</string>
+  <string name="account_add">Добавить аккаунт</string>
+  <string name="account_add_hint">Укажи имя аккаунта для этого устройства, затем войди в Torsher.</string>
+  <string name="account_name">Имя аккаунта</string>
+  <string name="account_sign_in">Перейти ко входу</string>
+  <string name="account_back">К списку аккаунтов</string>
+</resources>

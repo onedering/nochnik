@@ -16,6 +16,7 @@ enum class TouchAction(val label: Int, val path: String? = null, val key: Int? =
     Settings(R.string.nav_settings),
     ServerSettings(R.string.server_settings, "/settings"),
     Profiles(R.string.nav_profiles, "/profiles"),
+    Accounts(R.string.account_switch),
     GuestDevices(R.string.guest_devices, "/guest/devices"),
     Panel(R.string.touch_panel),
     Stock(R.string.stock_showcase),

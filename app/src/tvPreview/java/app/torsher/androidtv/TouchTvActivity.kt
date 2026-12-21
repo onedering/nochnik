@@ -116,6 +116,7 @@ class TouchTvActivity : ComponentActivity() {
                         if (layer == TvLayer.HUB && catalog === api) showLayer(TvLayer.PICKER)
                     },
                     onExit = ::finish,
+                    onAccounts = if (supportsAccounts()) ::switchAccount else null,
                     onTrailers = { showTrailerSettings() },
                     onPrivacy = { showPrivacyNotice() },
                 )
@@ -132,7 +133,7 @@ class TouchTvActivity : ComponentActivity() {
         showcase?.pause()
         // WebView пишет cookie на диск лениво: без этого сессия устройства
         // теряется, если систему выгрузит приложение из фона
-        flushSessionCookies()
+        showcase?.cookies?.let(::flushSessionCookies)
     }
 
     override fun onResume() {
@@ -149,7 +150,15 @@ class TouchTvActivity : ComponentActivity() {
     /** Сохранённый адрес проверяем и открываем сразу */
     private fun start() {
         val saved = store.load()
-        if (saved != null) connect(saved) else showAddress()
+        if (saved != null) selectAccount(saved, startup = true) { connect(saved) } else showAddress()
+    }
+
+    private fun switchAccount() {
+        val saved = store.load() ?: return
+        selectAccount(saved, startup = false) {
+            closeShowcase()
+            connect(saved)
+        }
     }
 
     private fun showAddress(input: String? = null, error: String? = null) {
@@ -186,7 +195,7 @@ class TouchTvActivity : ComponentActivity() {
 
     private fun openShowcase(base: String) {
         val opened = Showcase(this, base, BuildConfig.VERSION_NAME, profile, ShowcaseEvents(base), tv = true)
-        catalog = NativeCatalog(base)
+        catalog = NativeCatalog(base, cookieFor = opened.cookies::getCookie)
         showcase = opened
         root.addView(opened.view, MATCH_PARENT, MATCH_PARENT)
         shell.visibility = View.GONE
@@ -223,6 +232,12 @@ class TouchTvActivity : ComponentActivity() {
     private fun requestHub(exitIfUnavailable: Boolean) {
         val opened = showcase ?: return
         if (playing || layer != TvLayer.SHOWCASE) return
+        val route = opened.view.url?.substringAfter('#', "")?.substringBefore('?')
+        if (!exitIfUnavailable && supportsAccounts() &&
+            (route == "/connect" || route == "/profiles" || route?.startsWith("/guest/") == true)) {
+            switchAccount()
+            return
+        }
         if (!opened.connected || opened.inPanel) {
             if (exitIfUnavailable) finish()
             return
@@ -267,7 +282,7 @@ class TouchTvActivity : ComponentActivity() {
     private inner class ShowcaseEvents(private val base: String) : Showcase.Events {
         override fun onMessage(message: ShowcaseMessage) {
             when (message) {
-                ShowcaseMessage.Ready -> Unit
+                ShowcaseMessage.Ready, ShowcaseMessage.NetworkOnline -> Unit
                 ShowcaseMessage.BackUnhandled -> requestHub(exitIfUnavailable = true)
                 ShowcaseMessage.PlayerMenu -> Unit
                 ShowcaseMessage.ChangeServer -> showAddress()
@@ -289,7 +304,8 @@ class TouchTvActivity : ComponentActivity() {
 
         private fun resetCatalog() {
             catalog?.clear()
-            catalog = NativeCatalog(base)
+            val opened = showcase ?: return
+            catalog = NativeCatalog(base, cookieFor = opened.cookies::getCookie)
         }
 
         override fun onPageStarted() {
@@ -327,7 +343,7 @@ class TouchTvActivity : ComponentActivity() {
 
 @Composable
 internal fun TvHub(onShowcase: () -> Unit, onPick: () -> Unit, onExit: () -> Unit,
-                   onTrailers: () -> Unit, onPrivacy: () -> Unit) {
+                   onTrailers: () -> Unit, onPrivacy: () -> Unit, onAccounts: (() -> Unit)?) {
     val first = remember { FocusRequester() }
     Box(Modifier.fillMaxSize().background(Palette.bg), contentAlignment = Alignment.Center) {
         Column(
@@ -338,6 +354,8 @@ internal fun TvHub(onShowcase: () -> Unit, onPick: () -> Unit, onExit: () -> Uni
             Label("Torsher Touch TV", 28, Modifier.padding(bottom = 12.dp), color = Palette.accent, bold = true)
             TvAction("Витрина", Modifier.fillMaxWidth().focusRequester(first), onShowcase)
             TvAction("Подбор", Modifier.fillMaxWidth(), onPick)
+            if (onAccounts != null) TvAction(androidx.compose.ui.res.stringResource(R.string.account_switch),
+                Modifier.fillMaxWidth(), onAccounts)
             TvAction("Трейлеры · TMDB", Modifier.fillMaxWidth(), onTrailers)
             TvAction("Конфиденциальность", Modifier.fillMaxWidth(), onPrivacy)
             TvAction("Выход", Modifier.fillMaxWidth(), onExit)

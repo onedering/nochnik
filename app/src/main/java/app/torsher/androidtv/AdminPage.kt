@@ -39,6 +39,7 @@ class AdminPage @JvmOverloads constructor(
     private val activity = requireNotNull(context as? androidx.activity.ComponentActivity)
     private val base = ServerStore(activity).load()
     private val web = WebView(activity)
+    private val cookies = base?.let { TouchAccounts(activity, it).attach(web) }
     private var disposed = false
     private var pendingFile: ValueCallback<Array<Uri>>? = null
 
@@ -186,6 +187,6 @@ class AdminPage @JvmOverloads constructor(
         web.stopLoading()
         removeView(web)
         web.destroy()
-        flushSessionCookies()
+        cookies?.let(::flushSessionCookies)
     }
 }

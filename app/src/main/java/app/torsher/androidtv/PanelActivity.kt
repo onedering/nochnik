@@ -50,6 +50,7 @@ fun View.fitDevice(onKeyboard: (Boolean) -> Unit = {}) {
 
 class PanelActivity : ComponentActivity() {
     private var browser: WebView? = null
+    private var cookies: android.webkit.CookieManager? = null
     private val server by lazy { ServerStore(this).load() }
 
     private var pendingFile: ValueCallback<Array<Uri>>? = null
@@ -64,6 +65,7 @@ class PanelActivity : ComponentActivity() {
         val base = server ?: return finish()
         // The panel handles its own login. No player bridge or external intents.
         val web = WebView(this).apply {
+            cookies = TouchAccounts(this@PanelActivity, base).attach(this)
             settings.configureServerPage()
             setBackgroundColor(getColor(R.color.background))
             webChromeClient = object : WebChromeClient() {
@@ -138,7 +140,7 @@ class PanelActivity : ComponentActivity() {
 
     override fun onPause() {
         browser?.onPause()
-        flushSessionCookies()
+        cookies?.let(::flushSessionCookies)
         super.onPause()
     }
 

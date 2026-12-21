@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -38,18 +39,26 @@ fun Label(text: String, size: Int, modifier: Modifier = Modifier, color: Color =
 fun Art(api:NativeCatalog, path:String, modifier:Modifier) {
     key(api, path) {
         val small = remember(path) { previewPath(path) }
-        val bitmap by produceState(api.cachedImage(path) ?: small?.let(api::cachedImage), api, path) {
+        var displayPath by remember { mutableStateOf(path.takeIf { small == null }) }
+        val requested = displayPath
+        val bitmap by produceState(api.cachedImage(path) ?: small?.let(api::cachedImage), requested) {
             if (path.isBlank() || path == "null") return@produceState
-            api.cachedImage(path)?.let { value = it; return@produceState }
-            if (small != null) {
-                if (value == null) value = api.image(small)
-                // Skip the larger request when the item scrolls out of composition.
-                if (value != null) delay(450)
+            if (requested == null) return@produceState
+            api.imageForDisplay(path, requested)?.let {
+                value = it
+                return@produceState
             }
-            api.image(path)?.let { value = it }
-            if (value == null) { delay(600); value = api.image(path) }
+            if (value == null) {
+                delay(600)
+                value = api.image(path)
+            }
         }
-        Crossfade(bitmap, modifier.background(Palette.surface), tween(EnterMillis), label = "Artwork") { image ->
+        val measured = if (small == null) modifier else modifier.onSizeChanged { size ->
+            displayPath = if (size.width > 0 && size.height > 0) {
+                displayArtworkPath(path, size.width, size.height)
+            } else null
+        }
+        Crossfade(bitmap, measured.background(Palette.surface), tween(EnterMillis), label = "Artwork") { image ->
             if (image != null) Image(image.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         }
     }

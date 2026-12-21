@@ -187,6 +187,86 @@ class NativeCatalogTest {
         }
     }
 
+    @Test fun homeRetainsTheGuestAfterAnOutageAndReportsAnActualLogout() = runBlocking {
+        var guestStatus = 200
+        var rows = 0
+        var expirations = 0
+        val api = NativeCatalog("https://media.example", jsonLoader = { url ->
+            when (url.path) {
+                "/api/guests/me" -> {
+                    if (guestStatus != 200) throw NativeCatalog.Failure(guestStatus)
+                    JSONObject("""{"profileId":"guest","profile":{"id":"guest"}}""")
+                }
+                "/api/home" -> {
+                    assertTrue("expectedProfileId=guest" in url.query)
+                    rows++
+                    JSONObject("""{"rows":[]}""")
+                }
+                else -> error("A guest session cannot fall back to ${url.path}")
+            }
+        }, renewHomeSession = { error("A guest session cannot renew the owner cookie") },
+            onHomeSessionExpired = { expirations++ })
+        api.useGuestRoute()
+        val page = api.home("all")
+        guestStatus = 503
+        val waits = mutableListOf<Long>()
+        val temporary = runCatching { api.home("all", MineReads { waits.add(it) }) }.exceptionOrNull()
+        assertEquals(503, (temporary as NativeCatalog.Failure).status)
+        assertEquals(listOf(350L, 1100L), waits)
+        assertEquals(0, expirations)
+        guestStatus = 200
+        assertSame(page, api.home("all"))
+        guestStatus = 401
+        val denied = runCatching { api.home("all", MineReads { error("401 cannot be retried") }) }.exceptionOrNull()
+        assertEquals(401, (denied as NativeCatalog.Failure).status)
+        assertEquals(1, expirations)
+        assertEquals(1, rows)
+    }
+
+    @Test fun ownerHomeDistinguishesInterruptedRenewalFromRejectedRenewal() = runBlocking {
+        var signedIn = false
+        var renewals = 0
+        var expirations = 0
+        val api = NativeCatalog("https://media.example", jsonLoader = { url ->
+            when (url.path) {
+                "/api/profiles" -> if (signedIn) profile("owner") else throw NativeCatalog.Failure(401)
+                "/api/guests/me" -> throw NativeCatalog.Failure(404)
+                "/api/home" -> JSONObject("""{"rows":[]}""")
+                else -> error(url.path)
+            }
+        }, renewHomeSession = {
+            when (++renewals) {
+                1 -> throw java.net.SocketTimeoutException()
+                2 -> { signedIn = true; true }
+                else -> false
+            }
+        }, onHomeSessionExpired = { expirations++ })
+        val temporary = runCatching { api.home("all") }.exceptionOrNull()
+        assertTrue(temporary is java.net.SocketTimeoutException)
+        assertEquals(0, expirations)
+        assertEquals("owner", api.home("all").viewer.id)
+        signedIn = false
+        val denied = runCatching { api.home("all") }.exceptionOrNull()
+        assertEquals(401, (denied as NativeCatalog.Failure).status)
+        assertEquals(1, expirations)
+    }
+
+    @Test fun staleHomeRenewalCannotExpireANewerSession() = runBlocking {
+        val renewing = CompletableDeferred<Unit>()
+        val rejectRenewal = CompletableDeferred<Unit>()
+        val api = NativeCatalog("https://media.example", jsonLoader = { throw NativeCatalog.Failure(401) },
+            renewHomeSession = {
+                renewing.complete(Unit)
+                rejectRenewal.await()
+                false
+            }, onHomeSessionExpired = { error("Expired the wrong session") })
+        val pending = async { api.home("all") }
+        renewing.await()
+        api.clear()
+        rejectRenewal.complete(Unit)
+        assertTrue(runCatching { pending.await() }.exceptionOrNull() is CancellationException)
+    }
+
     @Test fun ageFiltersAndPartialOrIncompatibleHomeResponsesInvalidateTheCache() = runBlocking {
         var age = "null"
         var calls = 0

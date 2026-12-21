@@ -5,8 +5,9 @@
   const original = window.fetch.bind(window);
   const pause = ms => new Promise(resolve=>setTimeout(resolve,ms));
   const api = new URL('./api/', location.href).pathname;
-  const reads = new Set(['profiles', 'mine/items', 'mine/v1/continue',
+  const reads = new Set(['profiles', 'guests/me', 'mine/items', 'mine/v1/continue',
     'mine/v1/section-counts', 'mine/v1/diary']);
+  const sessionChanges = new Set(['auth/signin', 'auth/logout', 'guests/signin', 'guests/signout']);
   const transient = new Set([408, 500, 502, 503, 504]);
   const waits = [350,1100];
   let generation = 0, session = 0, failedProfile = false;
@@ -32,9 +33,11 @@
       }
       return original(input, options);
     }
-    if (path === 'profiles' || (method !== 'GET' && path.startsWith('profiles/'))) {
+    const changesSession = method !== 'GET' &&
+      (path === 'profiles' || path.startsWith('profiles/') || sessionChanges.has(path));
+    if (path === 'profiles' || changesSession) {
       ++generation;
-      if (method !== 'GET') ++session;
+      if (changesSession) ++session;
       failedProfile = false;
     }
     if (method !== 'GET' || !reads.has(path)) return original(input, options);
@@ -43,6 +46,7 @@
       let response, failure;
       try {
         response = await original(input,options);
+        if (started !== session) throw new DOMException('Aborted','AbortError');
         if ([401,403,409].includes(response.status)) failedProfile = false;
         if (!transient.has(response.status)) return response;
       } catch (e) {
@@ -74,5 +78,8 @@
       }
     }
   };
-  window.addEventListener('online',window.touchResume);
+  window.addEventListener('online', () => {
+    window.torsherBridge?.postMessage(JSON.stringify({type: 'network.online'}));
+    void window.touchResume();
+  });
 })();

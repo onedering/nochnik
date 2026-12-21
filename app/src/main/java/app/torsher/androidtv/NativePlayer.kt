@@ -21,6 +21,8 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -128,7 +130,14 @@ internal class NativePlayer(
             HlsMediaSource.Factory(dataSources).setExtractorFactory(clock)
         }
         sources.setLoadErrorHandlingPolicy(PlaybackLoadPolicy)
-        val exo = ExoPlayer.Builder(context, sources).build()
+        val renderers = DefaultRenderersFactory(context).setEnableDecoderFallback(true)
+        val builder = ExoPlayer.Builder(context, renderers).setMediaSourceFactory(sources)
+        if (command.url.startsWith("http:", true) || command.url.startsWith("https:", true)) {
+            playbackBufferTarget(Runtime.getRuntime().maxMemory())?.let { target ->
+                builder.setLoadControl(DefaultLoadControl.Builder().setTargetBufferBytes(target).build())
+            }
+        }
+        val exo = builder.build()
         // The showcase owns explicit subtitles, including text from HLS sidecars.
         // Don't let a forced/default MKV track start a second renderer in Media3.
         exo.trackSelectionParameters = playbackTracks(exo.trackSelectionParameters)
@@ -435,6 +444,14 @@ internal class PendingSeek(
         val targetMs = if (durationMs == C.TIME_UNSET) requestedMs else requestedMs.coerceAtMost(durationMs - 1)
         return reachedMs == previousPositionMs && abs(targetMs - reachedMs) <= 1
     }
+}
+
+// Default video + audio can take ~138 MiB before a WebView, posters and the decoder.
+// The target limits read-ahead, not individual samples or the rest of the process.
+@androidx.annotation.OptIn(UnstableApi::class)
+internal fun playbackBufferTarget(heapBytes: Long): Int? {
+    val target = (heapBytes / 3).coerceAtLeast(16L * 1024 * 1024)
+    return if (target < DefaultLoadControl.DEFAULT_VIDEO_BUFFER_SIZE) target.toInt() else null
 }
 
 internal fun playbackTracks(current: TrackSelectionParameters): TrackSelectionParameters =

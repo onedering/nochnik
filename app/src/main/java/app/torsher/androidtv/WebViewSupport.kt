@@ -33,8 +33,7 @@ internal fun serverPage(base: String, target: String): URI? = runCatching {
 // an Activity that is finishing without holding up a transition or the next frame.
 private val cookieWrites = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
 
-internal fun flushSessionCookies() {
-    val manager = CookieManager.getInstance()
+internal fun flushSessionCookies(manager: CookieManager) {
     cookieWrites.launch { manager.flush() }
 }
 

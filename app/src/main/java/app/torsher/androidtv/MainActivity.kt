@@ -59,7 +59,7 @@ class MainActivity : ComponentActivity() {
         }
         val check = "location.hash.slice(1).split('?')[0].replace(/%3A/gi,':') === $target && " +
             "!!document.querySelector('main.title')"
-        fun waitForPage() {
+        fun waitForPage(frame: Int) {
             if (ticket != transition || showcase !== opened) return
             view.evaluateJavascript(check) { ok ->
                 if (ticket != transition || showcase !== opened) return@evaluateJavascript
@@ -77,10 +77,13 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }, 800)
-                } else view.postDelayed({ waitForPage() }, 100)
+                } else if (frame < 3) {
+                    // Vue usually mounts on the next frame. Avoid a fixed 100 ms delay on warm opens.
+                    view.postOnAnimation { waitForPage(frame + 1) }
+                } else view.postDelayed({ waitForPage(frame) }, 100)
             }
         }
-        view.evaluateJavascript("window.touchNavigate($target)") { waitForPage() }
+        view.evaluateJavascript("window.touchNavigate($target)") { waitForPage(0) }
         view.postDelayed({
             if (ticket == transition && showcase === opened) {
                 android.util.Log.w("TouchNavigation", "Title transition timed out")
@@ -148,6 +151,7 @@ class MainActivity : ComponentActivity() {
                 admin != null || about != null || picking) return@evaluateJavascript
             if (ok == "1" || ok == "2") {
                 guestMode = ok == "2"
+                if (guestMode) native?.api?.useGuestRoute()
                 displayNative("all")
             }
             else if (tries > 0) source.view.postDelayed({ tryStartNative(source,tries-1) },250)
@@ -281,6 +285,15 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun selectAction(action: TouchAction) {
+        if (action == TouchAction.Accounts) {
+            val base = store.load() ?: return
+            selectAccount(base, startup = false) {
+                closeShowcase()
+                shell.visibility = View.VISIBLE
+                connect(base)
+            }
+            return
+        }
         if (action == TouchAction.Trailers) return showTrailerSettings()
         if (action == TouchAction.ImportRatings) {
             val page = profilePage ?: return
@@ -500,6 +513,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private var backgroundPaused = false
+    private var foreground = false
 
     private fun pausePlayback() {
         if (backgroundPaused) return
@@ -509,13 +523,14 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        foreground = false
         super.onPause()
         // Android can report onPause before the PiP mode callback. If entry
         // is denied or the window is dismissed, onStop still pauses playback.
         if (!pip.deferPause) pausePlayback()
         // WebView пишет cookie на диск лениво: без этого сессия устройства
         // теряется, если систему выгрузит приложение из фона
-        flushSessionCookies()
+        showcase?.cookies?.let(::flushSessionCookies)
     }
 
     override fun onStop() {
@@ -525,11 +540,16 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        foreground = true
         backgroundPaused = false
         systemBars(playing)
         showcase?.resume()
-        if (showingNative && !playing) native?.refreshHomeOnResume()
+        refreshNativeHome()
         player.resumeToForeground()
+    }
+
+    private fun refreshNativeHome() {
+        if (foreground && showingNative && !playing) native?.refreshHomeOnResume()
     }
 
     override fun onDestroy() {
@@ -540,7 +560,7 @@ class MainActivity : ComponentActivity() {
     /** Сохранённый адрес проверяем и открываем сразу */
     private fun start() {
         val saved = store.load()
-        if (saved != null) connect(saved) else showAddress()
+        if (saved != null) selectAccount(saved, startup = true) { connect(saved) } else showAddress()
     }
 
     private fun submit(input: String) {
@@ -592,7 +612,12 @@ class MainActivity : ComponentActivity() {
         underProfile = false
         returnToNative = false
         webHomeRequested = false
-        val api = NativeCatalog(base, renewHomeSession = opened::renewHomeSession)
+        val api = NativeCatalog(
+            base, cookieFor = opened.cookies::getCookie, renewHomeSession = opened::renewHomeSession,
+            onHomeSessionExpired = {
+                if (foreground && showcase === opened && showingNative && !playing) opened.recheckExpiredSession()
+            },
+        )
         val pages = NativeScreens(this, api, ::serverScreen, nav::update, titleReady = { ready }) {
             selectAction(TouchAction.Profile)
         }
@@ -648,6 +673,7 @@ class MainActivity : ComponentActivity() {
         override fun onMessage(message: ShowcaseMessage) {
             when (message) {
                 ShowcaseMessage.Ready -> Unit
+                ShowcaseMessage.NetworkOnline -> refreshNativeHome()
                 ShowcaseMessage.PlayerMenu -> if (playing && !isInPictureInPictureMode) {
                     menu.show(player::playbackStats, player.scale, player::changeScale)
                 }

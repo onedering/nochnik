@@ -253,15 +253,28 @@ private fun RowsHome(
     var attempt by remember(api, mode, refresh) { mutableIntStateOf(0) }
     var page by remember(api, mode, refresh, attempt) { mutableStateOf<NativeCatalog.Home?>(null) }
     var failed by remember(api, mode, refresh, attempt) { mutableStateOf(false) }
+    val latestResume by rememberUpdatedState(resume)
     LaunchedEffect(api, mode, refresh, attempt) {
-        try {
-            page = api.home(mode, fresh = attempt > 0)
-        } catch (_: CancellationException) {
-            // A live screen needs a retry action when its rows were invalidated.
-            currentCoroutineContext().ensureActive()
-            failed = true
-        } catch (_: Exception) {
-            failed = true
+        suspend fun load(fresh: Boolean = false) {
+            try {
+                page = api.home(mode, fresh = fresh)
+                failed = false
+            } catch (e: Exception) {
+                // A live screen needs a retry action when its rows were invalidated.
+                currentCoroutineContext().ensureActive()
+                if (!e.isTemporaryMineFailure()) page = null
+                failed = page == null
+            }
+        }
+        var handled = latestResume
+        load(fresh = attempt > 0)
+        // Consume a signal even when the previous load was still in progress at resume.
+        snapshotFlow { latestResume }.collect { signal ->
+            if (handled != signal) {
+                handled = signal
+                val issue = page?.payload?.fieldHome("catalogError").orEmpty()
+                load(fresh = issue.isNotEmpty() && issue != "notConfigured")
+            }
         }
     }
     val current = page
@@ -275,13 +288,6 @@ private fun RowsHome(
     val library = remember(current, mode) {
         if (mode == "library") loaded.orEmpty().filter { it.kind == "posters" }.flatMap { it.cards }
             .distinctBy { it.homeId() }.shuffled(kotlin.random.Random(seed + round)).take(12) else emptyList()
-    }
-    var lastResume by remember(api, mode, refresh) { mutableIntStateOf(resume) }
-    LaunchedEffect(resume) {
-        if (lastResume != resume) {
-            lastResume = resume
-            if (failed || (catalogError.isNotEmpty() && catalogError != "notConfigured")) attempt++
-        }
     }
     when {
         failed -> StatusHome("Не удалось загрузить раздел",{attempt++},fallback)

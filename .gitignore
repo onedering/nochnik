@@ -12,3 +12,8 @@ local.properties
 .env*
 *.pem
 *.p12
+/AGENTS.md
+/BACKLOG.md
+/GOOGLE_REVIEW.md
+/DESIGN.md
+/ARCHITECTURE.md

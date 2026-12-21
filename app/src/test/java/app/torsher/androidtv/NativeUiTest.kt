@@ -295,6 +295,40 @@ class NativeUiTest {
         assertEquals(1, reads.get())
     }
 
+    @Config(qualifiers = "w412dp-h915dp-port")
+    @Test fun homeRecoversWhenConnectionReturnsDuringAnUnfinishedLoad() {
+        val releaseOfflineLoad = CompletableDeferred<Unit>()
+        val rows = AtomicInteger()
+        val api = NativeCatalog("https://example.invalid", jsonLoader = { url ->
+            when (url.path) {
+                "/api/guests/me" -> JSONObject("""{"profileId":"guest","profile":{"id":"guest"}}""")
+                "/api/home" -> {
+                    val attempt = rows.incrementAndGet()
+                    assertTrue("expectedProfileId=guest" in url.query)
+                    if (attempt == 1) releaseOfflineLoad.await()
+                    if (attempt <= 3) throw NativeCatalog.Failure(503)
+                    JSONObject("""{"rows":[{"kind":"continue","name":"Guest profile",
+                        "items":[{"id":"guest-title","title":"Recovered guest title"}]}]}""")
+                }
+                else -> error(url.path)
+            }
+        })
+        api.useGuestRoute()
+        val resume = mutableStateOf(0)
+        compose.setContent { NativeHome(api, mode.value, {}, {}, resume = resume.value) {} }
+        try {
+            compose.waitUntil(5_000) { rows.get() == 1 }
+            repeat(2) { compose.runOnIdle { resume.value++ } }
+            compose.waitForIdle()
+            assertEquals(1, rows.get())
+        } finally {
+            releaseOfflineLoad.complete(Unit)
+        }
+        awaitText("Recovered guest title")
+        compose.onNodeWithText("Повторить").assertDoesNotExist()
+        assertEquals(4, rows.get())
+    }
+
     @Test fun partialCatalogKeepsPersonalRowsAndRetryCachesTheHeroWithThePage() {
         val details = AtomicInteger()
         val api = NativeCatalog("https://example.invalid", jsonLoader = { url ->

@@ -1,0 +1,16 @@
+<resources>
+  <string name="accounts_webview">Update Android System WebView to access this account.</string>
+  <string name="account_title">Choose an account</string>
+  <string name="account_primary">Primary</string>
+  <string name="account_switch">Switch account</string>
+  <string name="account_current">Current account</string>
+  <string name="account_default">Default account</string>
+  <string name="account_current_default">Current · Default</string>
+  <string name="account_default_on">Open the account you choose when Torsher starts.</string>
+  <string name="account_default_off">Ask which account to open when Torsher starts.</string>
+  <string name="account_add">Add an account</string>
+  <string name="account_add_hint">Enter a name for this device, then sign in to Torsher.</string>
+  <string name="account_name">Account name</string>
+  <string name="account_sign_in">Continue to sign in</string>
+  <string name="account_back">Back to accounts</string>
+</resources>

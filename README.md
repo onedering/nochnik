@@ -1,28 +1,35 @@
 <div align="center">
   <img src="app/src/main/res/mipmap-xxhdpi/ic_launcher.png" width="88" height="88" alt="">
   <h1>Torsher Touch</h1>
-  <p>Неофициальный клиент <a href="https://github.com/torsher-app/torsher/">Torsher</a> для Android со встроенным плеером и панелью управления.</p>
+  <p>Неофициальный клиент <a href="https://github.com/torsher-app/torsher/">Torsher</a> для телефонов, планшетов и Android TV.</p>
+  <p>Browse your self-hosted library, discover films and series, and watch with the built-in Media3 player.</p>
   <p>
-    <a href="https://github.com/onedering/torsher-touch/releases/tag/v1.11.0"><img alt="1.11.0" src="https://img.shields.io/badge/release-1.11.0-E8B84A"></a>
+    <a href="https://github.com/onedering/torsher-touch/releases/tag/v1.11.0-001"><img alt="1.11.0-001" src="https://img.shields.io/badge/release-1.11.0--001-E8B84A"></a>
     <img alt="Android 7.0 и новее" src="https://img.shields.io/badge/Android-7.0%2B-3DDC84">
     <a href="LICENSE"><img alt="AGPL-3.0" src="https://img.shields.io/badge/License-AGPL--3.0-576CBC"></a>
   </p>
   <p>
-    <strong><a href="https://github.com/onedering/torsher-touch/releases/download/v1.11.0/Torsher-Touch-1.11.0.apk">Телефон и планшет · APK</a></strong> ·
-    <strong><a href="https://github.com/onedering/torsher-touch/releases/download/v1.11.0/Torsher-Touch-TV-1.11.0.apk">Android TV · APK</a></strong> ·
-    <a href="https://github.com/onedering/torsher-touch/releases/download/v1.11.0/SHA256SUMS.txt">SHA-256</a> ·
+    <strong><a href="https://github.com/onedering/torsher-touch/releases/download/v1.11.0-001/Torsher-Touch-1.11.0-001.apk">Телефон и планшет · APK</a></strong> ·
+    <strong><a href="https://github.com/onedering/torsher-touch/releases/download/v1.11.0-001/Torsher-Touch-TV-1.11.0-001.apk">Android TV · APK</a></strong> ·
+    <a href="https://github.com/onedering/torsher-touch/releases/download/v1.11.0-001/SHA256SUMS.txt">SHA-256</a> ·
     <a href="https://github.com/onedering/torsher-touch/releases">Все версии</a>
   </p>
 </div>
 
+<p align="center">
+  <a href="docs/images/home.png"><img src="docs/images/home.png" width="31%" alt="Главная с фильмом дня и топом каталога"></a>
+  <a href="docs/images/pick.png"><img src="docs/images/pick.png" width="31%" alt="Подбор фильма по жанру, году и рейтингу"></a>
+  <a href="docs/images/title.png"><img src="docs/images/title.png" width="31%" alt="Карточка фильма с трейлером, рейтингами и описанием"></a>
+</p>
+
+<p align="center"><b>Главная</b> · <b>Подбор фильма</b> · <b>Карточка и трейлер</b></p>
+
 > [!NOTE]
-> Релиз 1.11.0 устанавливается поверх Preview 10. У мобильного и телевизионного APK сохранены прежние тестовые сертификаты. Это выпуск для GitHub.
+> **Обновление с 1.11.0.** Открой **Профиль → О программе → [Все выпуски](https://github.com/onedering/torsher-touch/releases)**. Проверка в старой версии пропускает теги с номером сборки. Установи APK поверх текущего приложения. У обоих пакетов сохранён прежний тестовый сертификат GitHub.
 
-Со следующего выпуска к версии базы Torsher добавляется номер сборки Touch. Например, `1.11.0-002` означает вторую сборку для базы 1.11.0, а `1.11.0-002-beta1` обозначает её первую бету. При смене базы счёт начинается с `001`.
+В `1.11.0-001` первые три числа обозначают базу Torsher, последние три обозначают выпуск Touch. Версии с `-beta` предназначены для тестирования.
 
-Для первого обновления с 1.11.0 открой **Профиль → О программе → [Все выпуски](https://github.com/onedering/torsher-touch/releases)**. Проверка в старой версии пропускает теги нового формата. Установи соответствующий APK поверх текущего приложения.
-
-[Конфиденциальность](PRIVACY.md) · [Проверка APK и подготовка к проверке Google](GOOGLE_REVIEW.md)
+[Первый запуск](#первый-запуск) · [Аккаунты](#аккаунты) · [Android TV](#android-tv) · [Конфиденциальность](PRIVACY.md) · [Изменения](CHANGELOG.md)
 
 ## Первый запуск
 
@@ -32,6 +39,15 @@
 2. Введи адрес сервера, например `https://media.example`, и нажми **Подключиться**. Адрес сохранится на устройстве.
 3. Если на экране появился код, запомни его и открой **Профиль → Панель управления** на том же устройстве. Войди как администратор и привяжи устройство по коду.
 4. Вернись через **‹ Профиль**, затем нажми «Назад». Открой **Поиск**, найди фильм или сериал и выбери источник.
+
+## Аккаунты
+
+На устройствах с поддержкой нескольких профилей Android System WebView при запуске появляется выбор аккаунта. Текущий вход сохранён под именем **Основной**. [Посмотреть экран выбора](docs/images/accounts.png).
+
+- На телефоне и планшете открой **Профиль → Сменить аккаунт**. На ТВ открой меню Touch на главной и выбери **Сменить аккаунт**.
+- Нажми **Добавить аккаунт**, задай имя для этого устройства и войди в Torsher. Для каждого аккаунта приложение хранит отдельный сеанс. Профили зрителей и их PIN остаются на сервере.
+- Включи **По умолчанию** и выбери аккаунт, чтобы сразу открывать его. Для возврата к выбору при запуске сними отметку и выбери аккаунт. Возврат после сна оставляет текущий вход.
+- На общем устройстве любой пользователь может выбрать сохранённый вход. Выходи из панели администратора после работы.
 
 ## Управление
 
@@ -110,9 +126,11 @@
 - [Собрать приложение и запустить тесты](CONTRIBUTING.md)
 - [Сообщить об уязвимости](SECURITY.md)
 - [История изменений](CHANGELOG.md)
-- [Архитектура](ARCHITECTURE.md) · [Интерфейс](DESIGN.md) · [Задачи](BACKLOG.md)
+- [Архитектура клиента](docs/architecture.md)
 
 ## Происхождение и лицензия
+
+Снимки сделаны в гостевом режиме. Обложки и сведения о фильмах предоставляет сервер Torsher через TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB.
 
 Torsher Touch основан на клиенте Android TV из [проекта Torsher](https://github.com/torsher-app/torsher/) версии 1.11.0. Адаптация от 20 и 21 декабря 2026 года включает отдельный Gradle-проект, экран подключения, сенсорное управление, панель и тесты.
 
