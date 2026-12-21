@@ -27,33 +27,55 @@ import java.net.URL
 import javax.net.ssl.HttpsURLConnection
 
 private const val PROJECT = "https://github.com/onedering/torsher-touch"
-private val versionPattern = Regex("""v?([0-9]{1,6})\.([0-9]{1,6})\.([0-9]{1,6})(?:-preview\.([0-9]{1,6}))?""")
+private const val VERSION_COMPONENT = "(0|[1-9][0-9]{0,5})"
+private val versionPattern = Regex(
+    """v?$VERSION_COMPONENT\.$VERSION_COMPONENT\.$VERSION_COMPONENT-([0-9]{3})(?:-beta([1-9][0-9]?))?""",
+)
+private val legacyVersionPattern = Regex(
+    """v?([0-9]{1,6})\.([0-9]{1,6})\.([0-9]{1,6})(?:-preview\.([0-9]{1,6}))?""",
+)
 
 internal data class TouchRelease(
-    val tag: String, val major: Int, val minor: Int, val patch: Int, val preview: Int?,
+    val tag: String,
+    val major: Int,
+    val minor: Int,
+    val patch: Int,
+    val revision: Int,
+    val prerelease: Int?,
 ) : Comparable<TouchRelease> {
     override fun compareTo(other: TouchRelease) = compareValuesBy(
-        this, other, { it.major }, { it.minor }, { it.patch }, { it.preview ?: Int.MAX_VALUE },
+        this, other, { it.major }, { it.minor }, { it.patch }, { it.revision },
+        { it.prerelease ?: Int.MAX_VALUE },
     )
 
-    val label: String get() = "$major.$minor.$patch" + (preview?.let { " Preview $it" } ?: "")
+    val label: String get() = tag.removePrefix("v")
 }
 
 internal fun touchRelease(tag: String): TouchRelease? {
-    val (a, b, c, p) = versionPattern.matchEntire(tag)?.destructured ?: return null
-    return TouchRelease(tag, a.toInt(), b.toInt(), c.toInt(), p.toIntOrNull())
+    val version = versionPattern.matchEntire(tag)
+    if (version != null) {
+        val (major, minor, patch, revision, beta) = version.destructured
+        val betaNumber = beta.toIntOrNull()
+        if (revision == "000" || betaNumber == 99) return null
+        return TouchRelease(tag, major.toInt(), minor.toInt(), patch.toInt(), revision.toInt(), betaNumber)
+    }
+
+    val (major, minor, patch, preview) = legacyVersionPattern.matchEntire(tag)?.destructured ?: return null
+    return TouchRelease(tag, major.toInt(), minor.toInt(), patch.toInt(), 0, preview.toIntOrNull())
 }
 
 internal fun installedTouchRelease(version: String, code: Int): TouchRelease? {
+    val release = touchRelease(version) ?: return null
+    if (release.revision > 0 || release.prerelease != null) return release
     val number = code % 100
-    return touchRelease(if (number in 1..98) "$version-preview.$number" else version)
+    return if (number in 1..98) touchRelease("$version-preview.$number") else release
 }
 
 internal fun newestRelease(releases: JSONArray, allowPreviews: Boolean): TouchRelease? =
     (0 until releases.length()).mapNotNull { i ->
         val item = releases.optJSONObject(i) ?: return@mapNotNull null
         if (item.optBoolean("draft") || (!allowPreviews && item.optBoolean("prerelease"))) return@mapNotNull null
-        touchRelease(item.optString("tag_name"))?.takeIf { allowPreviews || it.preview == null }
+        touchRelease(item.optString("tag_name"))?.takeIf { allowPreviews || it.prerelease == null }
     }.maxOrNull()
 
 private fun latestTouchRelease(allowPreviews: Boolean): TouchRelease? {
@@ -135,7 +157,7 @@ class AboutPage @JvmOverloads constructor(activity: android.content.Context, clo
         })
         val version = BuildConfig.VERSION_NAME
         val current = installedTouchRelease(version, BuildConfig.VERSION_CODE)
-        val allowPreviews = current?.preview != null
+        val allowPreviews = current?.prerelease != null
         page.addView(label(current?.label ?: version, 16f, muted))
         val hint = if (allowPreviews) "Проверка через GitHub включает предварительные сборки."
             else "Проверяются стабильные выпуски на GitHub."

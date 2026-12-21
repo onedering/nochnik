@@ -73,6 +73,8 @@ def check(apk):
     shell("wm", "size", "1600x2560")
     shell("wm", "density", "240")
     time.sleep(1)
+    # A display reconfiguration can clear the phone's user rotation lock.
+    shell("wm", "user-rotation", "lock", "1")
     form(landscape=True)
     capture("tablet-landscape", landscape=True)
     shell("wm", "user-rotation", "lock", "0")

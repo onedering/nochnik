@@ -19,6 +19,7 @@ uses-permission: name='android.permission.INTERNET'
 STABLE = ("1.11.0", 101100099, "Torsher-Touch-1.11.0.apk")
 PREVIEW = ("1.11.0", 101100009, APK)
 OLDER_STABLE = ("1.10.0", 101000099, "Torsher-Touch-1.10.0.apk")
+NUMBERED = ("1.11.0-001", 101100100, "Torsher-Touch-1.11.0-001.apk")
 
 
 def write_candidate(directory, release, tv=False):
@@ -45,6 +46,74 @@ def write_candidate(directory, release, tv=False):
 
 
 class PreviewTest(unittest.TestCase):
+    def test_exact_filenames_and_independent_android_counter(self):
+        for version in ("1.11.0-001", "1.11.0-002", "1.11.0-003-beta1", "1.12.0-001"):
+            for tv in (True, False):
+                with self.subTest(version=version, tv=tv):
+                    name = "Torsher-Touch" + ("-TV" if tv else "") + "-" + version + ".apk"
+                    self.assertEqual(preview.release_filename(version, 101100101, tv), name)
+        for version in ("1.11.0-1", "1.11.0-000", "01.11.0-001", "1.11.0-1000",
+                        "1.11.0-001-beta0", "1.11.0-001-beta01", "1.11.0-001-beta99", "1.11.0-001/x"):
+            with self.subTest(version=version), self.assertRaises(ValueError):
+                preview.release_filename(version, 101100100, False)
+
+    def test_upgrade_order_across_beta_stable_and_server_changes(self):
+        def build(name, code=101100100):
+            return {"versionName": name, "versionCode": code}
+
+        versions = ["1.11.0", "1.11.0-001", "1.11.0-002-beta1", "1.11.0-002-beta10",
+                    "1.11.0-002", "1.11.0-003", "1.11.1-001", "1.12.0-001-beta1"]
+        for code, (before, after) in enumerate(zip(versions, versions[1:]), 101100099):
+            preview.check_upgrade(build(before, code), build(after, code + 1))
+        for before, after in (("1.11.0", "1.11.0-002"), ("1.11.0-001", "1.12.0-002"),
+                              ("1.11.0-002", "1.11.0-001"), ("1.11.0-002", "1.11.0-002-beta2"),
+                              ("1.11.0-002-beta10", "1.11.0-002-beta9"), ("1.12.0-001", "1.11.0-001")):
+            with self.subTest(before=before, after=after), self.assertRaises(ValueError):
+                preview.check_upgrade(build(before), build(after, 101100101))
+        with self.assertRaisesRegex(ValueError, "versionCode"):
+            preview.check_upgrade(build("1.11.0-001"), build("1.11.0-002"))
+
+    @patch.dict(preview.os.environ, ANDROID_HOME="/fake-sdk")
+    def test_staged_pair_updates_both_legacy_packages_without_changing_the_archive(self):
+        with TemporaryDirectory() as temp:
+            directory = Path(temp)
+            archive = directory / "archive"
+            archive.mkdir()
+            data = {}
+            entries = []
+            for tv in (False, True):
+                for root, release in ((archive, STABLE), (directory, NUMBERED)):
+                    apk, entry, badging = write_candidate(root, release, tv)
+                    data[apk.name] = badging
+                    if root == archive:
+                        entries.append(entry)
+            manifest = archive / "SHA256SUMS.txt"
+            original = "\n".join(entries) + "\n"
+            manifest.write_text(original)
+
+            def check_output(command, *, text):
+                if command[0].name == "apksigner":
+                    return f"certificate SHA-256 digest: {preview.CERT}"
+                return data[command[-1].name]
+
+            with patch.object(preview, "DOWNLOADS", archive), \
+                 patch.object(preview.subprocess, "check_output", side_effect=check_output):
+                staging = directory / "stage"
+                pair = preview.stage(directory, staging)
+                self.assertEqual([apk.name for apk in pair],
+                                 ["Torsher-Touch-1.11.0-001.apk", "Torsher-Touch-TV-1.11.0-001.apk"])
+                self.assertEqual(manifest.read_text(), original)
+                with self.assertRaises(FileExistsError):
+                    preview.stage(directory, staging)
+                for apk in pair:
+                    (archive / apk.name).write_bytes(apk.read_bytes())
+                manifest.write_text(original + (staging / "SHA256SUMS.txt").read_text())
+                self.assertEqual(preview.candidates(directory), tuple(archive / apk.name for apk in pair))
+                tv = pair[1]
+                data[tv.name] = data[tv.name].replace("101100100", "101100101")
+                with self.assertRaisesRegex(ValueError, "versionCode"):
+                    preview.candidates(directory)
+
     def test_mobile_and_tv_must_be_named_for_their_package(self):
         mobile = preview.identity(INFO, APK)
         self.assertEqual((101100009, 24, 36), (mobile["versionCode"], mobile["minSdk"], mobile["targetSdk"]))

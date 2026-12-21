@@ -5,12 +5,9 @@ plugins {
     alias(libs.plugins.licensee)
 }
 
-val productVersion = "1.11.0"
-
-fun versionCodeOf(version: String): Int {
-    val (major, minor, patch) = version.substringBefore('-').split('.').map(String::toInt)
-    return major * 1_000_000 + minor * 1_000 + patch
-}
+// Reset the Touch revision on a new server base. Android's installation counter never resets.
+val productVersion = "1.11.0-001"
+val installationCode = 101100100
 
 // Production keys stay outside the checkout. Without credentials release artifacts stay unsigned.
 val releaseKeystore = providers.environmentVariable("ANDROID_KEYSTORE_PATH").orNull
@@ -36,8 +33,7 @@ android {
         // 37 требует запрашивать доступ к локальной сети (ACCESS_LOCAL_NETWORK)
         targetSdk = 36
         versionName = productVersion
-        // Reserve 1..98 for previews so the stable build always updates in place.
-        versionCode = versionCodeOf(productVersion) * 100 + 99
+        versionCode = installationCode
     }
 
     signingConfigs {

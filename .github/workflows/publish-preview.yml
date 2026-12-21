@@ -69,7 +69,7 @@ jobs:
           python3 tests/player.py "$TORSHER_CSS"
           python3 tests/recovery.py
           if [[ -f tests/appearance.py ]]; then python3 tests/appearance.py "$TORSHER_CSS"; fi
-      - name: Test stable and preview packaging
+      - name: Test stable, beta and legacy packaging
         run: python3 -B tests/test_preview.py
       - name: Test, check licenses, lint and build mobile and TV
         run: ./gradlew :app:check :app:lintTvPreview :app:assemblePreview :app:assembleTvPreview --continue
@@ -157,15 +157,14 @@ jobs:
           tail -n 2 manifest > SHA256SUMS.txt
           read -r sha apk extra < SHA256SUMS.txt
           [[ "$sha" =~ ^[0-9a-f]{64}$ && -z "$extra" ]]
-          [[ "$apk" =~ ^Torsher-Touch-([0-9]+\.[0-9]+\.[0-9]+)(-preview([1-9]|[1-8][0-9]|9[0-8]))?\.apk$ ]]
+          [[ "$apk" =~ ^Torsher-Touch-([0-9]+\.[0-9]+\.[0-9]+-[0-9]{3}(-beta([1-9]|[1-8][0-9]|9[0-8]))?)\.apk$ ]]
           version="${BASH_REMATCH[1]}"
-          number="${BASH_REMATCH[3]:-}"
+          beta="${BASH_REMATCH[2]:-}"
+          [[ "${version%-beta*}" != *-000 ]]
           tag="v$version"
           title="Torsher Touch $version"
           flags=(--latest)
-          if [[ -n "$number" ]]; then
-            tag+="-preview.$number"
-            title+=" Preview $number"
+          if [[ -n "$beta" ]]; then
             flags=(--prerelease)
           fi
           tv="${apk/Torsher-Touch-/Torsher-Touch-TV-}"

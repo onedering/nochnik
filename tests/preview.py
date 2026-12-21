@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 from zipfile import ZipFile
 
@@ -12,9 +13,20 @@ from zipfile import ZipFile
 CERT = "429472041518ce04b6198f4bac952fdf4356b99398ca35fad90b2d98635516ea"
 DOWNLOADS = Path("downloads")
 BUILD = Path("app/build/outputs/apk")
+SERVER_PART = r"(?:0|[1-9][0-9]{0,5})"
+NUMBERED = re.compile(
+    rf"({SERVER_PART}\.{SERVER_PART}\.{SERVER_PART})-((?!000)[0-9]{{3}})(?:-beta([1-9]|[1-8][0-9]|9[0-8]))?"
+)
+LAST_LEGACY_CODE = 101100099
 
 
 def release_filename(version, code, tv):
+    prefix = "Torsher-Touch-TV" if tv else "Torsher-Touch"
+    if NUMBERED.fullmatch(version):
+        if not LAST_LEGACY_CODE < code <= 2_100_000_000:
+            raise ValueError("Unexpected Android versionCode")
+        return f"{prefix}-{version}.apk"
+    # Keep offline review of the signed 1.11.0 and preview archives working.
     if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
         raise ValueError("Unexpected APK version")
     major, minor, patch = map(int, version.split("."))
@@ -22,14 +34,13 @@ def release_filename(version, code, tv):
     expected = (major * 1000000 + minor * 1000 + patch) * 100 + number
     if not number or expected != code:
         raise ValueError("Unexpected APK version")
-    prefix = "Torsher-Touch-TV" if tv else "Torsher-Touch"
     suffix = "" if number == 99 else f"-preview{number}"
     return f"{prefix}-{version}{suffix}.apk"
 
 
 def identity(badging, filename):
     """Audit the merged APK, including permissions added by dependencies."""
-    header = re.match(r"package: name='([^']+)' versionCode='(\d+)' versionName='([\d.]+)'", badging)
+    header = re.match(r"package: name='([^']+)' versionCode='(\d+)' versionName='([^']+)'", badging)
     if not header:
         raise ValueError("Missing APK identity")
     package, raw_code, version = header.groups()
@@ -82,44 +93,104 @@ def payload(apk):
                 if entry.filename != "META-INF/version-control-info.textproto"}
 
 
-def candidate(build, entry, tv=False):
+def built_apk(build, tv):
     build = build / ("tvPreview" if tv else "preview")
     metadata = json.loads((build / "output-metadata.json").read_text())
     element, = metadata["elements"]
-    digest, filename = entry.split()
     package = "local.torsher.touch.tv" if tv else "local.torsher.touch"
-    if metadata["applicationId"] != package or filename != release_filename(
-        element["versionName"], element["versionCode"], tv
-    ):
-        raise ValueError(f"Manifest entry does not match the built {package} version")
+    if metadata["applicationId"] != package:
+        raise ValueError("Unexpected applicationId")
+    filename = release_filename(element["versionName"], element["versionCode"], tv)
+    return build / element["outputFile"], filename, element["versionCode"]
+
+
+def candidate(build, entry, tv=False):
+    path, expected, code = built_apk(build, tv)
+    digest, filename = entry.split()
+    if filename != expected:
+        raise ValueError(f"Manifest entry does not match {expected}")
     apk = DOWNLOADS / filename
     details = verify_preview(apk, digest)
-    if details["versionCode"] != element["versionCode"]:
+    if details["versionCode"] != code:
         raise ValueError("Signed versionCode differs from the CI build")
-    built = payload(build / element["outputFile"])
+    built = payload(path)
     signed = payload(apk)
     changed = sorted(name for name in built.keys() | signed.keys() if built.get(name) != signed.get(name))
     if changed:
         raise ValueError(f"Signed APK differs from the CI build in {len(changed)} entries: {changed[:5]}")
-    return apk
+    return apk, details
+
+
+def check_upgrade(previous, current):
+    if current["versionCode"] <= previous["versionCode"]:
+        raise ValueError("Android versionCode must increase")
+    old = NUMBERED.fullmatch(previous["versionName"])
+    new = NUMBERED.fullmatch(current["versionName"])
+    if not new:
+        raise ValueError("Expected a numbered Touch release")
+    old_base, old_rev, old_beta = old.groups() if old else (previous["versionName"], "0", None)
+    base, rev, beta = new.groups()
+    if base != old_base or not old:
+        if tuple(map(int, base.split("."))) < tuple(map(int, old_base.split("."))) or rev != "001":
+            raise ValueError("The first Touch build for a server base must start at 001")
+    elif int(rev) < int(old_rev) or (rev == old_rev and int(beta or 99) <= int(old_beta or 99)):
+        raise ValueError("Touch release must increase")
+
+
+def check_pair(phone, tv, history):
+    if (phone["versionName"], phone["versionCode"]) != (tv["versionName"], tv["versionCode"]):
+        raise ValueError("Both APKs must belong to the same release")
+    if NUMBERED.fullmatch(phone["versionName"]):
+        if len(history) < 2:
+            raise ValueError("Previous signed pair required")
+        for item, entry in zip((phone, tv), history[-2:]):
+            digest, name = entry.split()
+            if Path(name).name != name or not name.startswith("Torsher-Touch-"):
+                raise ValueError("Unexpected previous filename")
+            previous = verify_preview(DOWNLOADS / name, digest)
+            if previous["package"] != item["package"]:
+                raise ValueError("Previous package mismatch")
+            check_upgrade(previous, item)
 
 
 def candidates(build=BUILD):
-    mobile, tv = (DOWNLOADS / "SHA256SUMS.txt").read_text().splitlines()[-2:]
-    phone_apk = candidate(build, mobile)
-    tv_apk = candidate(build, tv, tv=True)
-    if tv_apk.name != phone_apk.name.replace("Touch-", "Touch-TV-", 1):
-        raise ValueError("Both APKs must belong to the same release")
+    entries = (DOWNLOADS / "SHA256SUMS.txt").read_text().splitlines()
+    phone_apk, phone = candidate(build, entries[-2])
+    tv_apk, tv = candidate(build, entries[-1], tv=True)
+    check_pair(phone, tv, entries[:-2])
     return phone_apk, tv_apk
+
+
+def stage(build, directory):
+    """Prepare a separate, signed pair. Never change downloads or trigger a release."""
+    entries = (DOWNLOADS / "SHA256SUMS.txt").read_text().splitlines()
+    files = [built_apk(build, tv) for tv in (False, True)]
+    directory.mkdir(parents=True, exist_ok=False)
+    pair, sums = [], []
+    for path, filename, code in files:
+        target = directory / filename
+        shutil.copyfile(path, target)
+        digest = sha256(target.read_bytes()).hexdigest()
+        details = verify_preview(target, digest)
+        if details["versionCode"] != code or not NUMBERED.fullmatch(details["versionName"]):
+            raise ValueError("Expected a numbered Touch build matching Gradle metadata")
+        pair.append(details)
+        sums.append(f"{digest}  {filename}\n")
+    check_pair(*pair, entries)
+    (directory / "SHA256SUMS.txt").write_text("".join(sums))
+    return [directory / item["filename"] for item in pair]
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--apk-root", type=Path, default=BUILD)
+    parser.add_argument("--apk-root", type=Path, default=BUILD)
+    mode.add_argument("--stage", type=Path, help="Prepare signed mobile and TV files in a new directory.")
     mode.add_argument("--review", type=Path, help="Print verified APK details offline.")
     args = parser.parse_args()
     if args.review:
         print(json.dumps(review(args.review), indent=2))
+    elif args.stage:
+        print(*stage(args.apk_root, args.stage), sep="\n")
     else:
         print(*candidates(args.apk_root), sep="\n")
