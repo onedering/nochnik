@@ -49,6 +49,9 @@ fun View.fitDevice(onKeyboard: (Boolean) -> Unit = {}) {
 }
 
 class PanelActivity : ComponentActivity() {
+    override fun attachBaseContext(newBase: android.content.Context) =
+        super.attachBaseContext(TouchLanguage.wrap(newBase))
+
     private var browser: WebView? = null
     private var cookies: android.webkit.CookieManager? = null
     private val server by lazy { ServerStore(this).load() }

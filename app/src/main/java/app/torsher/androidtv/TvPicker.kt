@@ -23,6 +23,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
@@ -41,7 +42,7 @@ internal fun TvPicker(api: NativeCatalog, open: (String) -> Unit, close: () -> U
     var feedFailed by remember(active) { mutableStateOf(false) }
     var pick by remember(active) { mutableStateOf<DiscoveryPick?>(null) }
     var loading by remember(active, round) { mutableStateOf(true) }
-    var message by remember(active, round) { mutableStateOf("") }
+    var message by remember(active, round) { mutableStateOf<Int?>(null) }
 
     LaunchedEffect(api, retry) {
         try {
@@ -69,7 +70,7 @@ internal fun TvPicker(api: NativeCatalog, open: (String) -> Unit, close: () -> U
             val filters = mapOf("type" to "movies", "language" to active.language)
             val next = api.randomPick(filters, pick?.card?.getString("id").orEmpty())
             if (next == null) {
-                message = "В каталоге нет фильмов."
+                message = R.string.tv_pick_no_movies
             } else {
                 pick = next
                 loading = false
@@ -80,7 +81,7 @@ internal fun TvPicker(api: NativeCatalog, open: (String) -> Unit, close: () -> U
             throw e
         } catch (e: Exception) {
             if (e is NativeCatalog.Failure && e.sessionChanged) blocked = true
-            else message = "Не удалось подобрать фильм."
+            else message = R.string.tv_pick_failed
         } finally {
             loading = false
         }
@@ -116,40 +117,41 @@ internal fun TvPicker(api: NativeCatalog, open: (String) -> Unit, close: () -> U
             }
             Column(Modifier.fillMaxWidth().padding(24.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Label("Что посмотреть", 18, color = Gold, bold = true)
+                Label(stringResource(R.string.pick_heading), 18, color = Gold, bold = true)
                 Column(Modifier.widthIn(max = 510.dp).heightIn(min = 142.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically)) {
+                    val notice = message?.let { stringResource(it) }
                     Label(when {
-                        blocked -> "Проверь подключение и выбор профиля."
+                        blocked -> stringResource(R.string.pick_check_profile)
                         card != null -> field("title")
-                        message.isNotEmpty() -> message
-                        else -> "Выбираем фильм…"
+                        notice != null -> notice
+                        else -> stringResource(R.string.tv_pick_choosing)
                     }, 30, bold = true)
                     if (card != null) {
                         val subtitle = listOf(field("year"), field("overview"))
                             .filter { it.isNotBlank() }.joinToString(" · ")
-                        if (message.isNotEmpty()) Label(message, 17, color = Palette.bad)
+                        if (notice != null) Label(notice, 17, color = Palette.bad)
                         else if (subtitle.isNotBlank()) Label(subtitle, 17)
                     }
                 }
                 Row(Modifier.onFocusChanged { atTop = it.hasFocus }.focusRestorer().focusGroup(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     val primary = when {
-                        card != null -> "Открыть"
-                        blocked || !loading -> "Повторить"
-                        else -> "Ищем…"
+                        card != null -> R.string.tv_pick_open
+                        blocked || !loading -> R.string.pick_retry
+                        else -> R.string.tv_pick_searching
                     }
-                    TvAction(primary, Modifier.focusRequester(first)) {
+                    TvAction(stringResource(primary), Modifier.focusRequester(first)) {
                         when {
                             card != null -> { selected = ""; open(card.getString("id")) }
                             blocked -> retry++
                             !loading -> round++
                         }
                     }
-                    if (card != null) TvAction(if (loading) "Ищем…" else "Подобрать ещё") {
+                    if (card != null) TvAction(stringResource(if (loading) R.string.tv_pick_searching else R.string.pick_another)) {
                         if (!loading) round++
                     }
-                    TvAction("К серверу", action = close)
+                    TvAction(stringResource(R.string.tv_pick_back_to_server), action = close)
                 }
             }
         }
@@ -159,7 +161,7 @@ internal fun TvPicker(api: NativeCatalog, open: (String) -> Unit, close: () -> U
                 open(id)
             }
         }
-        if (feedFailed) TvAction("Обновить рекомендации", Modifier.padding(start = tvInset)) {
+        if (feedFailed) TvAction(stringResource(R.string.tv_pick_refresh_feed), Modifier.padding(start = tvInset)) {
             retry++
         }
     }
@@ -186,8 +188,8 @@ private fun TvShelf(api: NativeCatalog, shelf: DiscoveryShelf, returning: String
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(Modifier.padding(horizontal = tvInset), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Label(shelf.label, 22, bold = true)
-            if (shelf.context.isNotEmpty()) Label(shelf.context, 16, color = Palette.muted)
+            Label(stringResource(shelf.label), 22, bold = true)
+            shelf.context?.let { Label(stringResource(it, shelf.sourceCount), 16, color = Palette.muted) }
         }
         LazyRow(Modifier.fillMaxWidth().focusRestorer(), state = list,
             contentPadding = PaddingValues(horizontal = tvInset),

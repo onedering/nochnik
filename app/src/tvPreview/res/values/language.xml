@@ -1,0 +1,5 @@
+<resources>
+  <string name="tv_showcase">Showcase</string>
+  <string name="tv_privacy">Privacy</string>
+  <string name="tv_exit">Exit</string>
+</resources>

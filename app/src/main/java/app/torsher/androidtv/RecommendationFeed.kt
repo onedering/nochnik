@@ -1,10 +1,16 @@
 package app.torsher.androidtv
 
+import androidx.annotation.StringRes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
-internal data class DiscoveryShelf(val label: String, val items: List<JSONObject>, val context: String = "")
+internal data class DiscoveryShelf(
+    @StringRes val label: Int,
+    val items: List<JSONObject>,
+    @StringRes val context: Int? = null,
+    val sourceCount: Int = 0,
+)
 
 private fun JSONObject.signal(): RecommendationTitle? {
     val id = valueOfField("titleId")
@@ -92,11 +98,11 @@ internal suspend fun NativeCatalog.buildFeed(viewer: NativeCatalog.Viewer): List
         val all = cardsOf(ranked.all)
         val shelves = buildList {
             if (recent.isNotEmpty()) add(DiscoveryShelf(
-                "Похоже на недавнее", recent,
-                "По последним просмотрам · " + minOf(RECENT_WATCHED_COUNT, history.size)
+                R.string.pick_recent, recent,
+                R.string.pick_recent_context, minOf(RECENT_WATCHED_COUNT, history.size)
             ))
             if (all.isNotEmpty()) add(DiscoveryShelf(
-                "Вам может понравиться", all, "По всей истории и оценкам · " + history.size
+                R.string.pick_for_you, all, R.string.pick_for_you_context, history.size
             ))
         }.ifEmpty {
             val latest = if (history.isEmpty()) optionalData {
@@ -108,7 +114,7 @@ internal suspend fun NativeCatalog.buildFeed(viewer: NativeCatalog.Viewer): List
                 optionalData { title(id, viewer, extras = true) }.choices("similar")
             }.orEmpty()
             val popular = if (similar.isEmpty()) get("/api/catalog/trending", language).choices() else similar
-            listOf(DiscoveryShelf(if (similar.isEmpty()) "Сейчас популярно" else "Похоже на начатое",
+            listOf(DiscoveryShelf(if (similar.isEmpty()) R.string.pick_popular else R.string.pick_similar,
                 popular.filterNot { it.optString("id") in seen || it.optString("id") in excluded }.take(12)))
         }
         // /mine/items and /catalog do not validate expectedProfileId.

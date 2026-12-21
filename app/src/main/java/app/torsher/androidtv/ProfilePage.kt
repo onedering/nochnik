@@ -426,6 +426,7 @@ class ProfilePage @JvmOverloads constructor(
                             TouchAction.Catalog -> R.drawable.nav_catalog
                             TouchAction.Videos -> R.drawable.nav_videos
                             TouchAction.Settings, TouchAction.ServerSettings -> R.drawable.nav_settings
+                            TouchAction.Language -> R.drawable.nav_language
                             TouchAction.Panel -> R.drawable.nav_panel
                             TouchAction.Accounts -> R.drawable.nav_profile
                             TouchAction.Stock -> R.drawable.nav_home
@@ -490,7 +491,7 @@ class ProfilePage @JvmOverloads constructor(
         settings.addView(themeSelector(), MATCH_PARENT, WRAP_CONTENT)
         settings.heading(R.string.nav_player)
         settings.addView(playerGestures(), MATCH_PARENT, WRAP_CONTENT)
-        settings.group(R.string.nav_manage, TouchAction.Stock, TouchAction.Trailers,
+        settings.group(R.string.nav_manage, TouchAction.Language, TouchAction.Stock, TouchAction.Trailers,
             TouchAction.ImportRatings, TouchAction.ServerSettings)
         guestMode = false
         applyColors()

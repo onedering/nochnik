@@ -92,6 +92,24 @@ class TrailerTest {
         assertTrue(calls.all { it.closed && it.getRequestProperty("Authorization") == null })
     }
 
+    @Test fun englishPreferenceTriesEnglishBeforeRussian() = runBlocking {
+        val englishCalls = mutableListOf<String>()
+        val preferred = resolveTrailer(movie, token, preferEnglish = true) { uri ->
+            englishCalls.add(uri.query)
+            Response(uri, videos(russian, english))
+        }
+        assertEquals("https://www.youtube.com/watch?v=EN_trail-01", preferred)
+        assertEquals(listOf("language=en-US"), englishCalls)
+
+        val fallbackCalls = mutableListOf<String>()
+        val fallback = resolveTrailer(movie, token, preferEnglish = true) { uri ->
+            fallbackCalls.add(uri.query)
+            Response(uri, videos(russian))
+        }
+        assertEquals("https://www.youtube.com/watch?v=ab_cd-EF123", fallback)
+        assertEquals(listOf("language=en-US", "language=ru-RU"), fallbackCalls)
+    }
+
     @Test fun missingTrailerTimeoutAndInvalidResponsesOpenTheTitlesVideosPage() = runBlocking {
         assertEquals(series.videosUrl, resolveTrailer(series, token) { Response(it, videos()) })
         assertEquals(series.videosUrl, resolveTrailer(series, token) { throw SocketTimeoutException() })

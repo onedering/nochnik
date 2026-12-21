@@ -37,7 +37,7 @@
       const close = document.createElement('button');
       close.type='button';
       close.className='tt-close';
-      close.setAttribute('aria-label','Закрыть');
+      close.setAttribute('aria-label',ttText.extras_close);
       close.textContent='×';
       close.onclick=()=>panel.parentElement.querySelector('.options__scrim')?.click();
       panel.append(close);

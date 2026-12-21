@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
@@ -144,7 +145,7 @@ private fun TrailerForm(store: TrailerStore, dismiss: () -> Unit) {
     val input = remember { TextFieldState() }
     var focused by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
-    var problem by remember(input.text) { mutableStateOf<String?>(null) }
+    var problem by remember(input.text) { mutableStateOf<Int?>(null) }
     val scope = rememberCoroutineScope()
     val cancel = remember { FocusRequester() }
     val mode = LocalInputModeManager.current
@@ -155,14 +156,14 @@ private fun TrailerForm(store: TrailerStore, dismiss: () -> Unit) {
         val value = if (clear) null else input.text.toString().trim()
         if (value != null && !isTrailerKey(value)) {
             if (value.isBlank()) dismiss()
-            else problem = "Проверь ключ API или вставь токен чтения без слова Bearer."
+            else problem = R.string.trailer_invalid_key
             return
         }
         saving = true
         scope.launch {
             if (withContext(Dispatchers.IO) { store.save(value) }) dismiss()
             else {
-                problem = if (clear) "Не удалось удалить ключ." else "Не удалось сохранить ключ на устройстве."
+                problem = if (clear) R.string.trailer_delete_failed else R.string.trailer_save_failed
                 saving = false
             }
         }
@@ -174,18 +175,18 @@ private fun TrailerForm(store: TrailerStore, dismiss: () -> Unit) {
             .background(Palette.panel, RoundedCornerShape(24.dp))
             .verticalScroll(rememberScrollState()).padding(ScreenInset),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Label("Трейлеры", 23, Modifier.semantics { heading() }, bold = true)
-            Label(if (saved) "Ключ сохранён для всех профилей на этом устройстве. Введи новый, чтобы заменить его."
-                else "Без ключа откроется страница видео на TMDB. С ключом приложение запросит у TMDB ссылку на YouTube для всех профилей на этом устройстве.",
+            Label(stringResource(R.string.trailer_heading), 23, Modifier.semantics { heading() }, bold = true)
+            Label(stringResource(if (saved) R.string.trailer_saved_hint else R.string.trailer_setup_hint),
                 15, color = Palette.muted, lines = Int.MAX_VALUE)
-            val label = "Ключ API или токен чтения TMDB"
+            val label = stringResource(R.string.trailer_key_label)
+            val errorMessage = problem?.let { stringResource(it) }
             Label(label, 15, bold = true)
             val shape = RoundedCornerShape(CardRadius)
             BasicSecureTextField(
                 state = input, enabled = !saving,
                 textObfuscationMode = TextObfuscationMode.Hidden,
                 modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused }
-                    .semantics { contentDescription = label; problem?.let { error(it) } }
+                    .semantics { contentDescription = label; errorMessage?.let { error(it) } }
                     .background(Palette.surface, shape)
                     .border(if (focused) 2.dp else 1.dp, if (focused) Gold else Palette.muted, shape)
                     .heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 14.dp),
@@ -195,15 +196,15 @@ private fun TrailerForm(store: TrailerStore, dismiss: () -> Unit) {
                     autoCorrectEnabled = false, imeAction = ImeAction.Done),
                 onKeyboardAction = { submit() },
             )
-            problem?.let {
+            errorMessage?.let {
                 Label(it, 15, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     color = Palette.bad, lines = Int.MAX_VALUE)
             }
-            ShellButton("Сохранить", primary = true, enabled = !saving && input.text.isNotBlank(),
+            ShellButton(stringResource(R.string.trailer_save), primary = true, enabled = !saving && input.text.isNotBlank(),
                 onClick = { submit() })
-            ShellButton("Отмена", primary = false, modifier = Modifier.focusRequester(cancel),
+            ShellButton(stringResource(R.string.trailer_cancel), primary = false, modifier = Modifier.focusRequester(cancel),
                 enabled = !saving, topGap = false, onClick = dismiss)
-            if (saved) ShellButton("Удалить ключ", primary = false, enabled = !saving,
+            if (saved) ShellButton(stringResource(R.string.trailer_delete_key), primary = false, enabled = !saving,
                 topGap = false, onClick = { submit(clear = true) })
         }
     }

@@ -26,6 +26,9 @@ import kotlinx.coroutines.launch
  * поверх них. Поведение экрана адреса — как у обёртки webOS.
  */
 class MainActivity : ComponentActivity() {
+    override fun attachBaseContext(newBase: android.content.Context) =
+        super.attachBaseContext(TouchLanguage.wrap(newBase))
+
     private val nav by lazy { MobileNav(this, ::selectAction) }
     private lateinit var content: LinearLayout
     private var stage: CatalogStage? = null
@@ -285,6 +288,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun selectAction(action: TouchAction) {
+        if (action == TouchAction.Language) return showLanguagePicker()
         if (action == TouchAction.Accounts) {
             val base = store.load() ?: return
             selectAccount(base, startup = false) {
@@ -613,7 +617,8 @@ class MainActivity : ComponentActivity() {
         returnToNative = false
         webHomeRequested = false
         val api = NativeCatalog(
-            base, cookieFor = opened.cookies::getCookie, renewHomeSession = opened::renewHomeSession,
+            base, languageOverride = TouchLanguage.selected(this).metadata,
+            cookieFor = opened.cookies::getCookie, renewHomeSession = opened::renewHomeSession,
             onHomeSessionExpired = {
                 if (foreground && showcase === opened && showingNative && !playing) opened.recheckExpiredSession()
             },

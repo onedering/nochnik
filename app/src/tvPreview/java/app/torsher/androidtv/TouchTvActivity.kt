@@ -35,6 +35,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import androidx.webkit.WebViewCompat
@@ -44,6 +45,9 @@ import org.json.JSONObject
 private enum class TvLayer { SHOWCASE, HUB, PICKER }
 
 class TouchTvActivity : ComponentActivity() {
+    override fun attachBaseContext(newBase: android.content.Context) =
+        super.attachBaseContext(TouchLanguage.wrap(newBase))
+
     private val store by lazy { ServerStore(this) }
 
     // Декодеры и выход звука за время работы не меняются: профиль собираем раз
@@ -119,6 +123,7 @@ class TouchTvActivity : ComponentActivity() {
                     onAccounts = if (supportsAccounts()) ::switchAccount else null,
                     onTrailers = { showTrailerSettings() },
                     onPrivacy = { showPrivacyNotice() },
+                    onLanguage = { showLanguagePicker() },
                 )
                 TvLayer.PICKER -> state.SaveableStateProvider("picker") {
                     TvPicker(api, open = ::openTitle, close = { showLayer(TvLayer.SHOWCASE) })
@@ -193,9 +198,13 @@ class TouchTvActivity : ComponentActivity() {
         return getString(id, displayAddress(base))
     }
 
+    private fun catalogFor(base: String, opened: Showcase) = NativeCatalog(
+        base, languageOverride = TouchLanguage.selected(this).metadata, cookieFor = opened.cookies::getCookie
+    )
+
     private fun openShowcase(base: String) {
         val opened = Showcase(this, base, BuildConfig.VERSION_NAME, profile, ShowcaseEvents(base), tv = true)
-        catalog = NativeCatalog(base, cookieFor = opened.cookies::getCookie)
+        catalog = catalogFor(base, opened)
         showcase = opened
         root.addView(opened.view, MATCH_PARENT, MATCH_PARENT)
         shell.visibility = View.GONE
@@ -305,7 +314,7 @@ class TouchTvActivity : ComponentActivity() {
         private fun resetCatalog() {
             catalog?.clear()
             val opened = showcase ?: return
-            catalog = NativeCatalog(base, cookieFor = opened.cookies::getCookie)
+            catalog = catalogFor(base, opened)
         }
 
         override fun onPageStarted() {
@@ -343,7 +352,8 @@ class TouchTvActivity : ComponentActivity() {
 
 @Composable
 internal fun TvHub(onShowcase: () -> Unit, onPick: () -> Unit, onExit: () -> Unit,
-                   onTrailers: () -> Unit, onPrivacy: () -> Unit, onAccounts: (() -> Unit)?) {
+                   onTrailers: () -> Unit, onPrivacy: () -> Unit, onAccounts: (() -> Unit)?,
+                   onLanguage: () -> Unit) {
     val first = remember { FocusRequester() }
     Box(Modifier.fillMaxSize().background(Palette.bg), contentAlignment = Alignment.Center) {
         Column(
@@ -352,13 +362,14 @@ internal fun TvHub(onShowcase: () -> Unit, onPick: () -> Unit, onExit: () -> Uni
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Label("Torsher Touch TV", 28, Modifier.padding(bottom = 12.dp), color = Palette.accent, bold = true)
-            TvAction("Витрина", Modifier.fillMaxWidth().focusRequester(first), onShowcase)
-            TvAction("Подбор", Modifier.fillMaxWidth(), onPick)
-            if (onAccounts != null) TvAction(androidx.compose.ui.res.stringResource(R.string.account_switch),
+            TvAction(stringResource(R.string.tv_showcase), Modifier.fillMaxWidth().focusRequester(first), onShowcase)
+            TvAction(stringResource(R.string.nav_discover), Modifier.fillMaxWidth(), onPick)
+            if (onAccounts != null) TvAction(stringResource(R.string.account_switch),
                 Modifier.fillMaxWidth(), onAccounts)
-            TvAction("Трейлеры · TMDB", Modifier.fillMaxWidth(), onTrailers)
-            TvAction("Конфиденциальность", Modifier.fillMaxWidth(), onPrivacy)
-            TvAction("Выход", Modifier.fillMaxWidth(), onExit)
+            TvAction(stringResource(R.string.touch_language), Modifier.fillMaxWidth(), onLanguage)
+            TvAction(stringResource(R.string.touch_trailers), Modifier.fillMaxWidth(), onTrailers)
+            TvAction(stringResource(R.string.tv_privacy), Modifier.fillMaxWidth(), onPrivacy)
+            TvAction(stringResource(R.string.tv_exit), Modifier.fillMaxWidth(), onExit)
         }
     }
     LaunchedEffect(first) { first.requestFocus() }

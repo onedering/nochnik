@@ -3,12 +3,13 @@ Use the trusted stylesheet from the Torsher 1.11.0 web client.
 Checks player controls and settings in both orientations with simulated events, without streaming video.
 """
 import sys
+from web_labels import localize
 from pathlib import Path
 import tempfile,subprocess,re,os,json,html
 a=Path(__file__).resolve().parents[1] / 'app/src/main/assets'
 css=re.sub(r'\[data-v-[a-z0-9]+\]','',Path(sys.argv[1]).read_text())
 css=re.sub(r'@font-face\{[^}]*\}','',css)+'\n'+(a/'mobile.css').read_text()+'\n'+(a/'pixel.css').read_text()
-js=(a/'player.js').read_text()
+js=localize((a/'player.js').read_text())
 body="""
 <main class="player">
 <video class="player__video"></video>

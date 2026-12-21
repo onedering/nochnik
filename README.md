@@ -4,14 +4,14 @@
   <p>Неофициальный клиент <a href="https://github.com/torsher-app/torsher/">Torsher</a> для телефонов, планшетов и Android TV.</p>
   <p>Browse your self-hosted library, discover films and series, and watch with the built-in Media3 player.</p>
   <p>
-    <a href="https://github.com/onedering/torsher-touch/releases/tag/v1.11.0-001"><img alt="1.11.0-001" src="https://img.shields.io/badge/release-1.11.0--001-E8B84A"></a>
+    <a href="https://github.com/onedering/torsher-touch/releases/tag/v1.11.0-002"><img alt="1.11.0-002" src="https://img.shields.io/badge/release-1.11.0--002-E8B84A"></a>
     <img alt="Android 7.0 и новее" src="https://img.shields.io/badge/Android-7.0%2B-3DDC84">
     <a href="LICENSE"><img alt="AGPL-3.0" src="https://img.shields.io/badge/License-AGPL--3.0-576CBC"></a>
   </p>
   <p>
-    <strong><a href="https://github.com/onedering/torsher-touch/releases/download/v1.11.0-001/Torsher-Touch-1.11.0-001.apk">Телефон и планшет · APK</a></strong> ·
-    <strong><a href="https://github.com/onedering/torsher-touch/releases/download/v1.11.0-001/Torsher-Touch-TV-1.11.0-001.apk">Android TV · APK</a></strong> ·
-    <a href="https://github.com/onedering/torsher-touch/releases/download/v1.11.0-001/SHA256SUMS.txt">SHA-256</a> ·
+    <strong><a href="https://github.com/onedering/torsher-touch/releases/download/v1.11.0-002/Torsher-Touch-1.11.0-002.apk">Телефон и планшет · APK</a></strong> ·
+    <strong><a href="https://github.com/onedering/torsher-touch/releases/download/v1.11.0-002/Torsher-Touch-TV-1.11.0-002.apk">Android TV · APK</a></strong> ·
+    <a href="https://github.com/onedering/torsher-touch/releases/download/v1.11.0-002/SHA256SUMS.txt">SHA-256</a> ·
     <a href="https://github.com/onedering/torsher-touch/releases">Все версии</a>
   </p>
 </div>
@@ -27,7 +27,7 @@
 > [!NOTE]
 > **Обновление с 1.11.0.** Открой **Профиль → О программе → [Все выпуски](https://github.com/onedering/torsher-touch/releases)**. Проверка в старой версии пропускает теги с номером сборки. Установи APK поверх текущего приложения. У обоих пакетов сохранён прежний тестовый сертификат GitHub.
 
-В `1.11.0-001` первые три числа обозначают базу Torsher, последние три обозначают выпуск Touch. Версии с `-beta` предназначены для тестирования.
+В `1.11.0-002` первые три числа обозначают базу Torsher, последние три обозначают выпуск Touch. Версии с `-beta` предназначены для тестирования.
 
 [Первый запуск](#первый-запуск) · [Аккаунты](#аккаунты) · [Android TV](#android-tv) · [Конфиденциальность](PRIVACY.md) · [Изменения](CHANGELOG.md)
 
@@ -39,6 +39,12 @@
 2. Введи адрес сервера, например `https://media.example`, и нажми **Подключиться**. Адрес сохранится на устройстве.
 3. Если на экране появился код, запомни его и открой **Профиль → Панель управления** на том же устройстве. Войди как администратор и привяжи устройство по коду.
 4. Вернись через **‹ Профиль**, затем нажми «Назад». Открой **Поиск**, найди фильм или сериал и выбери источник.
+
+## Язык · Language
+
+На телефоне или планшете открой **Профиль → Настройки → Язык**. На ТВ открой **Меню → Язык** с главного экрана. Выбери **English**, **Русский** или **Как на устройстве**. Явный выбор языка также задаёт язык запросов к каталогу Touch. В автоматическом режиме для метаданных используется язык профиля. У серверной витрины и панели управления свои настройки.
+
+Open **Profile → Settings → Language** on a phone or tablet, or **Menu → Language** on Touch TV. Select **English** to use English in Touch and request English catalog metadata. **Use device language** follows Android for the interface and your Torsher profile for metadata. The server interface and control panel have separate language settings. [Privacy Policy](docs/privacy-en.md)
 
 ## Аккаунты
 
@@ -96,7 +102,7 @@
 
 Политика конфиденциальности доступна без интернета в разделе **Профиль → О программе → Конфиденциальность** и в меню Touch TV.
 
-Чтобы посмотреть трейлер, коснись изображения в карточке. По умолчанию откроется страница роликов тайтла на TMDB. Для прямого перехода в YouTube добавь личный ключ API или токен чтения TMDB в **Профиль → Настройки → Трейлеры · TMDB**. Ключ хранится на этом устройстве. Сначала приложение ищет официальный трейлер на русском, затем на английском. Если подходящего видео нет, откроется страница TMDB.
+Чтобы посмотреть трейлер, коснись изображения в карточке. По умолчанию откроется страница роликов тайтла на TMDB. Для прямого перехода в YouTube добавь личный ключ API или токен чтения TMDB в **Профиль → Настройки → Трейлеры · TMDB**. Ключ хранится на этом устройстве. В английском интерфейсе Touch сначала ищет официальный трейлер на английском, затем на русском. В русском интерфейсе порядок обратный. Если подходящего видео нет, откроется страница TMDB.
 
 ## Android TV
 

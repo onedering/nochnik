@@ -82,6 +82,7 @@ class Showcase(
         .replace("\"/*MOBILE_CSS*/\"", JSONObject.quote(
             listOf("mobile.css", "pixel.css", "appearance.css").joinToString("\n", transform = ::asset)
         ))
+        .let { script -> "((ttText) => {\n$script\n})(${webLabels(view.context)});" }
     private val origin = originOf(base)
     private var reply: JavaScriptReplyProxy? = null
     private val sessionRenewal = Mutex()

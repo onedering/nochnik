@@ -49,7 +49,7 @@ internal class KinopoiskImport private constructor(
         val overview = api.get(path)
         check(overview.has("job") && overview.has("last") && overview.opt("unmatched") is Int)
         if (!overview.isNull("job")) throw KinopoiskProblem(
-            "В профиле уже открыт импорт. Заверши его или отмени в панели Torsher."
+            R.string.kinopoisk_import_open
         )
         recheck()
     }
@@ -79,7 +79,7 @@ internal class KinopoiskImport private constructor(
                     recheck()
                     return preview
                 }
-                else -> throw KinopoiskProblem("Torsher не смог сверить оценки с каталогом.")
+                else -> throw KinopoiskProblem(R.string.kinopoisk_match_failed)
             }
         }
     }
@@ -100,7 +100,7 @@ internal class KinopoiskImport private constructor(
             preview.count("unsure"), preview.count("notFound"),
         )
         if (result.total != size || preview.count("skipped") != 0) throw KinopoiskProblem(
-            "Часть строк пропущена или несколько оценок относятся к одному фильму. Проверь файл."
+            R.string.kinopoisk_match_inconsistent
         )
         return result
     }
@@ -116,7 +116,7 @@ internal class KinopoiskImport private constructor(
         val id = checkNotNull(job)
         check(confirmed.fresh > 0)
         val latest = previewOf(api.get("$path/$id"), confirmed.total)
-        if (latest != confirmed) throw KinopoiskProblem("Оценки профиля изменились. Повтори сверку.")
+        if (latest != confirmed) throw KinopoiskProblem(R.string.kinopoisk_ratings_changed)
         recheck()
         val result = api.post("$path/$id/apply", JSONObject().put("conflicts", "keep"))
         job = null

@@ -14,6 +14,7 @@ enum class TouchAction(val label: Int, val path: String? = null, val key: Int? =
     Catalog(R.string.nav_catalog, "/catalog"),
     Videos(R.string.nav_videos, "/home-video"),
     Settings(R.string.nav_settings),
+    Language(R.string.touch_language),
     ServerSettings(R.string.server_settings, "/settings"),
     Profiles(R.string.nav_profiles, "/profiles"),
     Accounts(R.string.account_switch),

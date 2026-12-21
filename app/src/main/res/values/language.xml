@@ -1,0 +1,5 @@
+<resources>
+  <string name="touch_language">Language</string>
+  <string name="language_system">Use device language</string>
+  <string name="language_scope">Changes Touch on this device. The server interface and control panel have their own language settings.</string>
+</resources>

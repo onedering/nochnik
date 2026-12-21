@@ -1,0 +1,5 @@
+<resources>
+  <string name="touch_language">语言</string>
+  <string name="language_system">跟随系统</string>
+  <string name="language_scope">仅更改此设备上的 Touch 语言。服务器界面和控制面板使用各自的语言设置。</string>
+</resources>

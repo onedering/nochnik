@@ -12,6 +12,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
@@ -19,7 +20,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.ceil
 
-private fun JSONObject.watchedPoster(): JSONObject {
+private fun JSONObject.watchedPoster(ratingLabel: String): JSONObject {
     val id = getString("titleId")
     val meta = optJSONObject("metadata")
     val title = meta?.takeUnless { it.isNull("title") }?.optString("title")?.takeIf { it.isNotBlank() }
@@ -27,7 +28,7 @@ private fun JSONObject.watchedPoster(): JSONObject {
         .put("year", meta?.opt("year")).put("poster", meta?.opt("poster"))
     val rating = optInt("ownRating")
     if (rating in 1..10) {
-        val badge = JSONObject().put("source", "Моя оценка").put("value", rating)
+        val badge = JSONObject().put("source", ratingLabel).put("value", rating)
         card.put("posterRatings", JSONArray().put(badge))
     }
     return card
@@ -45,11 +46,11 @@ private fun ResumeTile(api:NativeCatalog,row:JSONObject,open:(String)->Unit) {
     val episode=cursor?.optInt("episode") ?: 0
     val title=meta?.takeUnless { it.isNull("title") }?.optString("title")?.takeIf { it.isNotBlank() } ?: id
     val detail=listOfNotNull(
-        if(cycle!=null) "Пересмотр" else null,
-        if(episode>0) "S${cursor?.optInt("season")}E$episode" else null,
+        if(cycle!=null) stringResource(R.string.catalog_rewatch) else null,
+        if(episode>0) stringResource(R.string.catalog_episode_code, cursor?.optInt("season") ?: 0, episode) else null,
         when {
-            next -> "Следующая серия"
-            duration>position -> "Ещё ${ceil((duration-position)/60).toInt()} мин"
+            next -> stringResource(R.string.catalog_next_episode)
+            duration>position -> stringResource(R.string.catalog_minutes_left, ceil((duration-position)/60).toInt())
             else -> null
         }
     ).joinToString(" · ")
@@ -123,7 +124,7 @@ fun NativeMine(api:NativeCatalog,mode:String,open:(String)->Unit,fallback:()->Un
                 val batch=(0 until page.length()).map { i ->
                     val item=page.getJSONObject(i)
                     require(!item.isNull(keyName) && item.getString(keyName).isNotBlank())
-                    if(watched) item.watchedPoster() else item
+                    item
                 }
                 entries=entries+batch
                 more=!guestResume && batch.isNotEmpty() && entries.size<data.optInt("total",entries.size)
@@ -138,12 +139,12 @@ fun NativeMine(api:NativeCatalog,mode:String,open:(String)->Unit,fallback:()->Un
             Row(Modifier.fillMaxWidth().padding(16.dp),verticalAlignment=Alignment.CenterVertically,
                 horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                 val title = when {
-                    watched -> "Просмотрено"
-                    resume -> "Продолжить"
-                    else -> "Буду смотреть"
+                    watched -> R.string.stats_watched
+                    resume -> R.string.catalog_resume
+                    else -> R.string.stats_watchlist
                 }
-                Label(title,21,bold = true,modifier = Modifier.weight(1f))
-                MineButton("Все разделы",fallback)
+                Label(stringResource(title),21,bold = true,modifier = Modifier.weight(1f))
+                MineButton(stringResource(R.string.catalog_all_sections),fallback)
             }
             val detailed = resume && viewer?.guest == false
             LazyVerticalGrid(columns=GridCells.Adaptive(if(detailed) 300.dp else 112.dp),
@@ -151,23 +152,29 @@ fun NativeMine(api:NativeCatalog,mode:String,open:(String)->Unit,fallback:()->Un
                 horizontalArrangement=Arrangement.spacedBy(10.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
                 items(entries) { item ->
                     if(detailed) ResumeTile(api,item,open)
-                    else Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.TopCenter) { Poster(api,item,open) }
+                    else Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.TopCenter) {
+                        val card = if(watched) {
+                            val ratingLabel = stringResource(R.string.catalog_my_rating)
+                            remember(item, ratingLabel) { item.watchedPoster(ratingLabel) }
+                        } else item
+                        Poster(api,card,open)
+                    }
                 }
                 item(span={ GridItemSpan(maxLineSpan) }) {
                     Column(Modifier.fillMaxWidth().padding(vertical=12.dp),horizontalAlignment=Alignment.CenterHorizontally,
                         verticalArrangement=Arrangement.spacedBy(14.dp)) {
                         when {
-                            loading -> Label("Загружаем…",15,color = Palette.muted)
+                            loading -> Label(stringResource(R.string.catalog_loading),15,color = Palette.muted)
                             failed -> {
-                                Label("Не удалось загрузить список.",15,color = Palette.muted)
-                                MineButton("Повторить") { request++ }
+                                Label(stringResource(R.string.catalog_list_failed),15,color = Palette.muted)
+                                MineButton(stringResource(R.string.catalog_retry)) { request++ }
                             }
-                            entries.isEmpty() -> Label(when {
-                                watched -> "Здесь появятся просмотренные фильмы и сериалы."
-                                resume -> "Здесь появятся начатые фильмы и сериалы."
-                                else -> "Добавляй фильмы и сериалы в «Буду смотреть»."
-                            },15,color = Palette.muted,lines=3)
-                            more -> MineButton("Показать ещё") { request++ }
+                            entries.isEmpty() -> Label(stringResource(when {
+                                watched -> R.string.catalog_watched_empty
+                                resume -> R.string.catalog_resume_empty
+                                else -> R.string.catalog_watchlist_empty
+                            }),15,color = Palette.muted,lines=3)
+                            more -> MineButton(stringResource(R.string.catalog_show_more)) { request++ }
                         }
                     }
                 }

@@ -23,7 +23,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "w960dp-h540dp-land")
+@Config(sdk = [35], qualifiers = "ru-w960dp-h540dp-land")
 class TvPickerUiTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
@@ -96,6 +96,17 @@ class TvPickerUiTest {
         press(Key.DirectionCenter)
         assertEquals("server", target)
         assertEquals(2, rounds.get())
+    }
+
+    @Config(qualifiers = "en-w960dp-h540dp-land")
+    @Test fun englishControlsAndRecommendationsKeepCatalogTitles() {
+        show()
+        await("Фильм 1")
+        await("Popular now")
+        compose.onNodeWithText("What to watch").assertIsDisplayed()
+        compose.onNodeWithText("Open").assertIsFocused()
+        press(Key.DirectionRight)
+        compose.onNodeWithText("Pick another").assertIsFocused()
     }
 
     @Test fun scrollAndRestoreCardAcrossRowsAndAfterOpeningTitle() {

@@ -1,5 +1,19 @@
 # История изменений
 
+## [1.11.0-002](https://github.com/onedering/torsher-touch/releases/tag/v1.11.0-002) · 21 декабря 2026
+
+### Русский
+
+- **Английский язык.** На телефоне и планшете открой «Профиль → Настройки → Язык», на Touch TV выбери «Меню → Язык». Настройка действует на этом устройстве. Обновлены каталог, подбор, списки, импорт оценок и меню ТВ.
+- **Каталог.** При выборе English Touch запрашивает английские метаданные. В автоматическом режиме сохраняется язык профиля для каталога. У серверной витрины и админки свои настройки языка.
+- **Трейлеры.** В английском интерфейсе при наличии личного ключа TMDB первым открывается официальный трейлер на английском в YouTube. Если ключа или ролика нет, откроется страница видео на TMDB. Штатный Torsher 1.11.0 менять не нужно.
+
+### English
+
+- **English is now available.** Open Profile → Settings → Language on phones and tablets, or Menu → Language on Touch TV. The setting is local to this device. The catalog, picks, lists, ratings import and TV menu now follow your selection.
+- **Catalog language.** Select English to request English metadata. Use device language keeps your profile’s metadata preference. The server interface and control panel have separate language controls.
+- **Trailers.** With a personal TMDB key, English mode looks for official English trailers on YouTube first. Without a key or a matching trailer, Touch opens the title’s videos on TMDB. No changes to Torsher 1.11.0 are required.
+
 ## [1.11.0-001](https://github.com/onedering/torsher-touch/releases/tag/v1.11.0-001) · 21 декабря 2026
 
 ### Русский

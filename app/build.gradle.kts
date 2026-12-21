@@ -6,8 +6,8 @@ plugins {
 }
 
 // Reset the Touch revision on a new server base. Android's installation counter never resets.
-val productVersion = "1.11.0-001"
-val installationCode = 101100100
+val productVersion = "1.11.0-002"
+val installationCode = 101100101
 
 // Production keys stay outside the checkout. Without credentials release artifacts stay unsigned.
 val releaseKeystore = providers.environmentVariable("ANDROID_KEYSTORE_PATH").orNull
@@ -79,6 +79,13 @@ android {
         buildConfig = true
     }
 
+    androidResources {
+        generateLocaleConfig = true
+        localeFilters += setOf("en", "ru", "zh-rCN")
+    }
+    // Language changes must work offline, including on an install from an app bundle.
+    bundle.language.enableSplit = false
+
     testOptions {
         unitTests.isReturnDefaultValues = true
         unitTests.isIncludeAndroidResources = true
@@ -98,17 +105,22 @@ android {
 abstract class BundleNotice : DefaultTask() {
     @get:InputFile @get:PathSensitive(PathSensitivity.NONE)
     abstract val notice: RegularFileProperty
+    @get:InputFile @get:PathSensitive(PathSensitivity.NONE)
+    abstract val englishNotice: RegularFileProperty
     @get:OutputDirectory abstract val assets: DirectoryProperty
 
     @TaskAction fun bundle() {
         notice.get().asFile.copyTo(assets.file("privacy.md").get().asFile, overwrite = true)
+        englishNotice.get().asFile.copyTo(assets.file("privacy-en.md").get().asFile, overwrite = true)
     }
 }
 
 val noticeFile = rootProject.layout.projectDirectory.file("PRIVACY.md")
+val englishNoticeFile = rootProject.layout.projectDirectory.file("docs/privacy-en.md")
 androidComponents.onVariants { variant ->
     val bundle = tasks.register<BundleNotice>("bundle${variant.name.replaceFirstChar { it.uppercase() }}Notice") {
         notice.set(noticeFile)
+        englishNotice.set(englishNoticeFile)
     }
     variant.sources.assets?.addGeneratedSourceDirectory(bundle, BundleNotice::assets)
 }

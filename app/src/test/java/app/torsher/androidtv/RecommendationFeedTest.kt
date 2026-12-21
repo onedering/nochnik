@@ -41,6 +41,10 @@ class RecommendationFeedTest {
         })
         val shelves = api.suggestions(viewer)
         assertEquals(2, pages)
+        assertEquals(R.string.pick_recent_context, shelves.first().context)
+        assertEquals(RECENT_WATCHED_COUNT, shelves.first().sourceCount)
+        assertEquals(R.string.pick_for_you_context, shelves.last().context)
+        assertEquals(41, shelves.last().sourceCount)
         assertEquals("new", shelves.first().items.single().getString("id"))
         assertEquals("old", shelves.last().items.single().getString("id"))
         val before = requests
@@ -63,7 +67,7 @@ class RecommendationFeedTest {
         val failure = runCatching { api.suggestions(viewer) }.exceptionOrNull()
         assertEquals(409, (failure as NativeCatalog.Failure).status)
         id = "one"
-        assertEquals("Сейчас популярно", api.suggestions(viewer).single().label)
+        assertEquals(R.string.pick_popular, api.suggestions(viewer).single().label)
     }
 
     @Test fun guestAvoidsOwnerOnlyEndpointsAndHonorsServerProfile() = runBlocking {

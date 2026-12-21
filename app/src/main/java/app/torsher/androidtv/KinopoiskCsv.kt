@@ -1,12 +1,13 @@
 package app.torsher.androidtv
 
+import androidx.annotation.StringRes
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import kotlin.io.encoding.Base64
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal class KinopoiskProblem(message: String) : Exception(message)
+internal class KinopoiskProblem(@StringRes val messageRes: Int) : Exception()
 
 internal data class KinopoiskRating(val title: String, val year: Int, val movie: Boolean, val score: Int)
 
@@ -31,7 +32,6 @@ internal data class KinopoiskCsv(
 
 private const val MAX_BYTES = 4 * 1024 * 1024
 private const val MAX_ROWS = 20_000
-private const val WRONG_FILE = "Нужен файл kinopoisk_ratings.csv в UTF-8 из kinopoisk-ratings-export."
 
 // The exporter writes UTF-8 CSV with a BOM, one record per line, using Python's csv.DictWriter.
 // https://github.com/TyranR/kinopoisk-ratings-export/blob/main/parse_kinopoisk.py
@@ -41,25 +41,25 @@ internal fun readKinopoiskCsv(input: InputStream): KinopoiskCsv {
     while (true) {
         val size = input.read(block)
         if (size == -1) break
-        if (size <= 0 || bytes.size() + size > MAX_BYTES) throw KinopoiskProblem("Выбери файл до 4 МБ.")
+        if (size <= 0 || bytes.size() + size > MAX_BYTES) throw KinopoiskProblem(R.string.kinopoisk_file_too_large)
         bytes.write(block, 0, size)
     }
     val text = try {
         bytes.toByteArray().decodeToString(throwOnInvalidSequence = true)
     } catch (_: java.nio.charset.CharacterCodingException) {
-        throw KinopoiskProblem(WRONG_FILE)
+        throw KinopoiskProblem(R.string.kinopoisk_wrong_file)
     }
     val lines = text.removePrefix("\uFEFF").lineSequence().filter { it.isNotBlank() }.iterator()
-    if (!lines.hasNext()) throw KinopoiskProblem(WRONG_FILE)
+    if (!lines.hasNext()) throw KinopoiskProblem(R.string.kinopoisk_wrong_file)
     val fields = csvLine(lines.next())
     val required = listOf("Title", "Year", "Title Type", "Your Rating", "Kinopoisk ID")
-    if (fields.distinct().size != fields.size || !fields.containsAll(required)) throw KinopoiskProblem(WRONG_FILE)
+    if (fields.distinct().size != fields.size || !fields.containsAll(required)) throw KinopoiskProblem(R.string.kinopoisk_wrong_file)
     val (titleIndex, yearIndex, kindIndex, scoreIndex, idIndex) = required.map(fields::indexOf)
     val unique = linkedMapOf<Long, KinopoiskRating?>()
     var total = 0
     var duplicates = 0
     for (line in lines) {
-        if (++total > MAX_ROWS) throw KinopoiskProblem("В одном файле может быть до 20 000 строк с оценками.")
+        if (++total > MAX_ROWS) throw KinopoiskProblem(R.string.kinopoisk_too_many_rows)
         val row = csvLine(line)
         if (row.size != fields.size) continue
         val title = row[titleIndex]
@@ -84,21 +84,21 @@ internal fun readKinopoiskCsv(input: InputStream): KinopoiskCsv {
     // Distinct IDs can become indistinguishable after converting to title, kind and year.
     val ratings = unique.values.filterNotNull().groupBy { Triple(it.title.lowercase(), it.year, it.movie) }
         .values.mapNotNull { it.singleOrNull() }
-    if (ratings.isEmpty()) throw KinopoiskProblem("Нет однозначных записей с названием, годом и оценкой от 1 до 10.")
+    if (ratings.isEmpty()) throw KinopoiskProblem(R.string.kinopoisk_no_valid_rows)
     return KinopoiskCsv(ratings, duplicates, total - ratings.size - duplicates)
 }
 
 private fun csvLine(line: String): List<String> {
-    if (line.length > 16_384) throw KinopoiskProblem(WRONG_FILE)
+    if (line.length > 16_384) throw KinopoiskProblem(R.string.kinopoisk_wrong_file)
     val fields = mutableListOf<String>()
     var index = 0
     do {
-        if (fields.size >= 64) throw KinopoiskProblem(WRONG_FILE)
+        if (fields.size >= 64) throw KinopoiskProblem(R.string.kinopoisk_wrong_file)
         val value = StringBuilder()
         if (line.getOrNull(index) == '"') {
             index++
             while (true) {
-                val ch = line.getOrNull(index++) ?: throw KinopoiskProblem(WRONG_FILE)
+                val ch = line.getOrNull(index++) ?: throw KinopoiskProblem(R.string.kinopoisk_wrong_file)
                 if (ch == '"') {
                     if (line.getOrNull(index) != '"') break
                     index++
@@ -107,13 +107,13 @@ private fun csvLine(line: String): List<String> {
             }
         } else {
             while (index < line.length && line[index] != ',') {
-                if (line[index] == '"') throw KinopoiskProblem(WRONG_FILE)
+                if (line[index] == '"') throw KinopoiskProblem(R.string.kinopoisk_wrong_file)
                 value.append(line[index++])
             }
         }
         fields.add(value.toString().trim())
         if (index == line.length) break
-        if (line[index++] != ',') throw KinopoiskProblem(WRONG_FILE)
+        if (line[index++] != ',') throw KinopoiskProblem(R.string.kinopoisk_wrong_file)
     } while (true)
     return fields
 }

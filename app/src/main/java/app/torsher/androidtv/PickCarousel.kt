@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.customActions
@@ -51,6 +52,8 @@ internal fun PickCarousel(
     val offset by animateFloatAsState(drag * .5f,
         if (drag == 0f) tween(EnterMillis) else snap(), label = "Pick drag")
     val direction = if (returning) 1 else -1
+    val nextLabel = stringResource(R.string.pick_another)
+    val previousLabel = stringResource(R.string.pick_previous)
     AnimatedContent(
         targetState = pick,
         contentKey = { it?.id },
@@ -59,8 +62,8 @@ internal fun PickCarousel(
             .onSizeChanged { width = it.width }
             .semantics {
                 if (enabled) customActions = buildList {
-                    add(CustomAccessibilityAction("Подобрать ещё") { next(); true })
-                    if (canGoBack) add(CustomAccessibilityAction("Предыдущий вариант") { previous(); true })
+                    add(CustomAccessibilityAction(nextLabel) { next(); true })
+                    if (canGoBack) add(CustomAccessibilityAction(previousLabel) { previous(); true })
                 }
             }
             .draggable(dragState, Orientation.Horizontal, enabled = enabled,

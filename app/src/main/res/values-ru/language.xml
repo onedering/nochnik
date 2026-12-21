@@ -1,0 +1,5 @@
+<resources>
+  <string name="touch_language">Язык</string>
+  <string name="language_system">Как на устройстве</string>
+  <string name="language_scope">Язык Touch на этом устройстве. У витрины сервера и панели управления свои настройки языка.</string>
+</resources>

@@ -1,5 +1,6 @@
 package app.torsher.androidtv
 
+import android.content.res.Resources
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.animation.core.tween
@@ -28,6 +29,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import kotlinx.coroutines.launch
 import androidx.compose.ui.platform.LocalFocusManager
@@ -35,6 +38,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -50,21 +54,23 @@ import kotlinx.coroutines.ensureActive
 import org.json.JSONObject
 
 private val sections = linkedMapOf(
-    "all" to "Главное", "movies" to "Фильмы", "series" to "Сериалы",
-    "library" to "Библиотека", "catalog" to "Каталог"
+    "all" to R.string.touch_home, "movies" to R.string.nav_movies, "series" to R.string.nav_series,
+    "library" to R.string.touch_library, "catalog" to R.string.nav_catalog,
 )
 private val shelfNames = mapOf(
-    "continue" to "Продолжить просмотр", "trending" to "Топ-10 сегодня",
-    "trendingMovies" to "Топ-10 фильмов сегодня", "trendingSeries" to "Топ-10 сериалов сегодня",
-    "popularMovies" to "Популярные фильмы", "popularSeries" to "Популярные сериалы",
-    "russianSeries" to "Русские сериалы", "nowPlaying" to "Сейчас в кино",
-    "onTheAir" to "Сейчас в эфире", "topRatedMovies" to "Лучшие фильмы",
-    "topRatedSeries" to "Лучшие сериалы", "newEpisodes" to "Новые серии",
-    "watchlist" to "Позже", "library" to "Моя библиотека", "libraryRecent" to "Недавно добавлено",
-    "libraryRecentlyAdded" to "Недавно в библиотеке", "libraryMovies" to "Фильмы",
-    "librarySeries" to "Сериалы", "themeSpace" to "Про космос", "themeZombies" to "Зомби",
-    "themeVampires" to "Вампиры", "themeDetectives" to "Детективы", "themeSpies" to "Шпионы",
-    "themeDisasters" to "Катастрофы", "themeWar" to "Про войну", "themeWesterns" to "Вестерны"
+    "continue" to R.string.catalog_continue_watching, "trending" to R.string.catalog_top_today,
+    "trendingMovies" to R.string.catalog_top_movies_today, "trendingSeries" to R.string.catalog_top_series_today,
+    "popularMovies" to R.string.catalog_popular_movies, "popularSeries" to R.string.catalog_popular_series,
+    "russianSeries" to R.string.catalog_russian_series, "nowPlaying" to R.string.catalog_now_playing,
+    "onTheAir" to R.string.catalog_on_the_air, "topRatedMovies" to R.string.catalog_top_rated_movies,
+    "topRatedSeries" to R.string.catalog_top_rated_series, "newEpisodes" to R.string.catalog_new_episodes,
+    "watchlist" to R.string.catalog_watch_later, "library" to R.string.catalog_my_library,
+    "libraryRecent" to R.string.catalog_recently_added, "libraryRecentlyAdded" to R.string.catalog_recently_in_library,
+    "libraryMovies" to R.string.nav_movies, "librarySeries" to R.string.nav_series,
+    "themeSpace" to R.string.catalog_theme_space, "themeZombies" to R.string.catalog_theme_zombies,
+    "themeVampires" to R.string.catalog_theme_vampires, "themeDetectives" to R.string.catalog_theme_detectives,
+    "themeSpies" to R.string.catalog_theme_spies, "themeDisasters" to R.string.catalog_theme_disasters,
+    "themeWar" to R.string.catalog_theme_war, "themeWesterns" to R.string.catalog_theme_westerns,
 )
 
 private fun JSONObject.fieldHome(key: String) = if (isNull(key)) "" else optString(key).trim()
@@ -79,7 +85,7 @@ private fun JSONObject.homeItems(field: String = "items"): List<JSONObject> {
 
 private data class Shelf(val label: String, val kind: String, val cards: List<JSONObject>)
 
-private fun JSONObject.shelves() = homeItems("rows").mapNotNull { row ->
+private fun JSONObject.shelves(resources: Resources) = homeItems("rows").mapNotNull { row ->
     val kind = row.fieldHome("kind")
     if (kind in listOf("files","releases")) return@mapNotNull null
     val items = row.homeItems(if (kind == "episodes") "episodes" else "items")
@@ -87,20 +93,24 @@ private fun JSONObject.shelves() = homeItems("rows").mapNotNull { row ->
     if (items.isEmpty()) return@mapNotNull null
     val title = row.fieldHome("title")
     val name = row.fieldHome("name").ifBlank {
-        shelfNames[title.substringAfterLast('.')] ?: shelfNames[row.fieldHome("id")]
-        ?: title.takeIf { it.isNotBlank() && !it.startsWith("home.") } ?: "Подборка"
+        val label = shelfNames[title.substringAfterLast('.')] ?: shelfNames[row.fieldHome("id")]
+        label?.let { resources.getString(it) }
+            ?: title.takeIf { it.isNotBlank() && !it.startsWith("home.") }
+            ?: resources.getString(R.string.catalog_collection)
     }
     Shelf(name,kind,items)
 }
 
+@Composable
 private fun JSONObject.captionHome(): String {
     val duration = optDouble("duration",0.0)
     val left = duration - optDouble("position",0.0)
+    val episode = optInt("episode")
     return listOfNotNull(
-        if (optInt("episode") > 0) "S${optInt("season")}E${optInt("episode")}" else null,
+        if (episode > 0) stringResource(R.string.catalog_episode_code, optInt("season"), episode) else null,
         when {
-            optBoolean("next") -> "Следующая серия"
-            left > 0 -> "Ещё ${kotlin.math.ceil(left/60).toInt()} мин"
+            optBoolean("next") -> stringResource(R.string.catalog_next_episode)
+            left > 0 -> stringResource(R.string.catalog_minutes_left, kotlin.math.ceil(left / 60).toInt())
             else -> fieldHome("year").takeIf { it.isNotBlank() }
         }
     ).joinToString(" · ")
@@ -182,7 +192,7 @@ private fun HeroHome(api: NativeCatalog, page: NativeCatalog.Home, card: JSONObj
                     Label(card.homeName(),26,bold = true,lines=2)
                     val description=hero?.overview.orEmpty().ifBlank { card.fieldHome("overview") }
                     if (description.isNotEmpty()) Label(description,14,modifier = Modifier.padding(top=6.dp),lines = 2)
-                    Label("Подробнее",15,color = Palette.accentInk,bold = true,modifier = Modifier.padding(top=14.dp)
+                    Label(stringResource(R.string.catalog_details),15,color = Palette.accentInk,bold = true,modifier = Modifier.padding(top=14.dp)
                         .background(Palette.accentFill,RoundedCornerShape(24.dp)).padding(horizontal=26.dp,vertical=11.dp),lines = 1)
                 }
             }
@@ -202,8 +212,8 @@ private fun StatusHome(message:String, retry:(()->Unit)?=null, fallback:(()->Uni
     Column(Modifier.fillMaxWidth().padding(24.dp),horizontalAlignment=Alignment.CenterHorizontally,
         verticalArrangement=Arrangement.spacedBy(14.dp)) {
         Label(message,16,color = Palette.muted)
-        if (retry!=null) HomeAction("Повторить",retry)
-        if (fallback!=null) HomeAction("Открыть в витрине",fallback)
+        if (retry!=null) HomeAction(stringResource(R.string.catalog_retry),retry)
+        if (fallback!=null) HomeAction(stringResource(R.string.catalog_open_showcase),fallback)
     }
 }
 
@@ -235,14 +245,15 @@ private fun ExtraShelf(
         }
     }
     val row = cards
+    val label = topic.label(LocalResources.current)
     if (row == null) {
         Column {
-            Label(topic.label, 19, bold = true, modifier = Modifier.padding(horizontal=16.dp,vertical=10.dp))
+            Label(label, 19, bold = true, modifier = Modifier.padding(horizontal=16.dp,vertical=10.dp))
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 repeat(5) { Spacer(Modifier.size(136.dp, 204.dp).background(Palette.surface, RoundedCornerShape(12.dp))) }
             }
         }
-    } else if (row.isNotEmpty()) HomeShelf(Shelf(topic.label, "posters", row), api, open)
+    } else if (row.isNotEmpty()) HomeShelf(Shelf(label, "posters", row), api, open)
 }
 
 @Composable
@@ -278,7 +289,8 @@ private fun RowsHome(
         }
     }
     val current = page
-    val loaded = remember(current) { current?.payload?.shelves() }
+    val resources = LocalResources.current
+    val loaded = remember(current, LocalConfiguration.current) { current?.payload?.shelves(resources) }
     val catalogError = current?.payload?.fieldHome("catalogError").orEmpty()
     val topics = remember(current, mode) {
         val hasCatalog = loaded.orEmpty().any { it.kind == "top10" || it.kind == "posters" }
@@ -290,9 +302,9 @@ private fun RowsHome(
             .distinctBy { it.homeId() }.shuffled(kotlin.random.Random(seed + round)).take(12) else emptyList()
     }
     when {
-        failed -> StatusHome("Не удалось загрузить раздел",{attempt++},fallback)
-        current==null || loaded==null -> StatusHome("Загружаем подборки…")
-        loaded.isEmpty() && catalogError.isEmpty() -> StatusHome("В этом разделе пока нет тайтлов",fallback=fallback)
+        failed -> StatusHome(stringResource(R.string.catalog_section_failed),{attempt++},fallback)
+        current==null || loaded==null -> StatusHome(stringResource(R.string.catalog_loading_collections))
+        loaded.isEmpty() && catalogError.isEmpty() -> StatusHome(stringResource(R.string.catalog_section_empty),fallback=fallback)
         else -> LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(bottom=32.dp),
             verticalArrangement=Arrangement.spacedBy(18.dp)) {
             val candidates = loaded.firstOrNull { it.kind=="top10" || it.kind=="posters" }?.cards
@@ -301,7 +313,7 @@ private fun RowsHome(
             loaded.forEachIndexed { index, shelf ->
                 item { HomeShelf(shelf, api, open) }
                 if (index == minOf(1, loaded.lastIndex) && library.size >= 4) item {
-                    HomeShelf(Shelf("Из вашей библиотеки", "posters", library), api, open)
+                    HomeShelf(Shelf(stringResource(R.string.catalog_from_library), "posters", library), api, open)
                 }
                 topics.forEachIndexed { position, topic ->
                     if (index == minOf(position * 2, loaded.lastIndex)) item(key = "mix:${topic.genre}") {
@@ -310,11 +322,11 @@ private fun RowsHome(
                 }
             }
             if (catalogError.isNotEmpty()) item {
-                if (catalogError == "notConfigured") StatusHome("Каталог не настроен на сервере", fallback=fallback)
-                else StatusHome("Каталог временно недоступен", { attempt++ }, fallback)
+                if (catalogError == "notConfigured") StatusHome(stringResource(R.string.catalog_not_configured), fallback=fallback)
+                else StatusHome(stringResource(R.string.catalog_unavailable), { attempt++ }, fallback)
             }
             if (mode=="library") item {
-                Box(Modifier.padding(horizontal=16.dp)) { HomeAction("Все файлы библиотеки",fallback) }
+                Box(Modifier.padding(horizontal=16.dp)) { HomeAction(stringResource(R.string.catalog_all_library_files),fallback) }
             }
         }
     }
@@ -345,24 +357,27 @@ private fun GridHome(api:NativeCatalog,search:Boolean,open:(String)->Unit,refres
             decorationBox={ field ->
                 Row(verticalAlignment=Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) {
-                        if(text.isEmpty()) Label("Фильмы и сериалы",16,color = Palette.muted,lines=1)
+                        if(text.isEmpty()) Label(stringResource(R.string.catalog_movies_and_series),16,color = Palette.muted,lines=1)
                         field()
                     }
-                    if(text.isNotEmpty()) Label("Очистить",13,color = Gold,bold = true,modifier = Modifier.clickable { text="" })
+                    if(text.isNotEmpty()) Label(stringResource(R.string.catalog_clear_search),13,color = Gold,bold = true,modifier = Modifier.clickable { text="" })
                 }
             })
     } else {
-        val topics = remember(type) { homeTopics(type, 0L).sortedBy { it.label } }
+        val resources = LocalResources.current
+        val allGenres = stringResource(R.string.catalog_all_genres)
+        val topics = remember(type) { homeTopics(type, 0L) }
+            .map { it.genre to it.label(resources) }.sortedBy { it.second }
         LazyRow(horizontalArrangement=Arrangement.spacedBy(8.dp), contentPadding=PaddingValues(12.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            items(listOf("movies" to "Фильмы","series" to "Сериалы")) { (value,name) ->
-                Label(name,15,color = if(type==value) Palette.accentInk else Palette.text,bold = true,modifier = Modifier
+            items(listOf("movies" to R.string.nav_movies, "series" to R.string.nav_series)) { (value,name) ->
+                Label(stringResource(name),15,color = if(type==value) Palette.accentInk else Palette.text,bold = true,modifier = Modifier
                     .clip(RoundedCornerShape(24.dp)).background(if(type==value) Palette.accentFill else Palette.surface)
                     .clickable { if (type != value) { type=value; genre=null } }.padding(horizontal=18.dp,vertical=12.dp))
             }
-            items(listOf(HomeTopic(type, "", "Все жанры")) + topics) { topic ->
-                val value = topic.genre.ifEmpty { null }
-                Label(topic.label, 14, color = if (genre == value) Gold else Palette.text,
+            items(listOf("" to allGenres) + topics) { (id, label) ->
+                val value = id.ifEmpty { null }
+                Label(label, 14, color = if (genre == value) Gold else Palette.text,
                     bold = genre == value, modifier = Modifier.clip(RoundedCornerShape(18.dp))
                         .semantics { selected = genre == value }
                         .clickable(role = Role.Button) { genre = value }
@@ -371,7 +386,7 @@ private fun GridHome(api:NativeCatalog,search:Boolean,open:(String)->Unit,refres
         }
     }
     val emptySearch=search&&query.isBlank()
-    if(emptySearch) Label("В тренде",19,bold = true,modifier = Modifier.padding(start=16.dp,bottom=12.dp))
+    if(emptySearch) Label(stringResource(R.string.catalog_trending),19,bold = true,modifier = Modifier.padding(start=16.dp,bottom=12.dp))
     var viewer by remember(api, search, refresh) { mutableStateOf<NativeCatalog.Viewer?>(null) }
     key(api,query,type,genre,refresh) {
         var cards by remember { mutableStateOf(emptyList<JSONObject>()) }
@@ -405,9 +420,9 @@ private fun GridHome(api:NativeCatalog,search:Boolean,open:(String)->Unit,refres
             finally { loading=false }
         }
         when {
-            cards.isEmpty()&&failed -> StatusHome("Не удалось загрузить каталог",{page=1;retry++},fallback)
-            cards.isEmpty()&&loading -> StatusHome(if(search&&!emptySearch) "Ищем…" else "Загружаем…")
-            cards.isEmpty() -> StatusHome("Ничего не найдено")
+            cards.isEmpty()&&failed -> StatusHome(stringResource(R.string.catalog_load_failed),{page=1;retry++},fallback)
+            cards.isEmpty()&&loading -> StatusHome(stringResource(if(search&&!emptySearch) R.string.catalog_searching else R.string.catalog_loading))
+            cards.isEmpty() -> StatusHome(stringResource(R.string.catalog_no_results))
             else -> LazyVerticalGrid(columns=GridCells.Adaptive(112.dp),state=state,
                 modifier=Modifier.fillMaxSize(),contentPadding=PaddingValues(14.dp),
                 horizontalArrangement=Arrangement.spacedBy(10.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
@@ -419,9 +434,9 @@ private fun GridHome(api:NativeCatalog,search:Boolean,open:(String)->Unit,refres
                 if (!search&&(loading||failed||page<pages)) item(span={androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan)}) {
                     Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center) {
                         when {
-                            failed -> HomeAction("Повторить") { retry++ }
-                            loading -> Label("Загружаем…",15,color = Palette.muted)
-                            else -> HomeAction("Показать ещё") { page++ }
+                            failed -> HomeAction(stringResource(R.string.catalog_retry)) { retry++ }
+                            loading -> Label(stringResource(R.string.catalog_loading),15,color = Palette.muted)
+                            else -> HomeAction(stringResource(R.string.catalog_show_more)) { page++ }
                         }
                     }
                 }
@@ -472,7 +487,7 @@ internal fun NativeHome(
                     if (active) mix.shuffle(id) else change(id)
                 }
                     .padding(horizontal = 9.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Label(sections.getValue(id), 15, color = if (active) Palette.text else Palette.muted, bold = true,
+                    Label(stringResource(sections.getValue(id)), 15, color = if (active) Palette.text else Palette.muted, bold = true,
                         modifier = Modifier.padding(vertical = 8.dp), lines = 1)
                     Box(Modifier.width(32.dp).height(3.dp).graphicsLayer {
                         val distance = kotlin.math.abs(pager.currentPage - position + pager.currentPageOffsetFraction)

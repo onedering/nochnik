@@ -1,6 +1,5 @@
 package app.torsher.androidtv
 
-import android.annotation.SuppressLint
 import android.content.Intent
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -96,7 +95,6 @@ private fun latestTouchRelease(allowPreviews: Boolean): TouchRelease? {
     }
 }
 
-@SuppressLint("SetTextI18n")
 class AboutPage @JvmOverloads constructor(activity: android.content.Context, close: () -> Unit = {}) : ScrollView(activity) {
     private var request: Job? = null
     private val amber = Palette.accent.toArgb()
@@ -132,7 +130,7 @@ class AboutPage @JvmOverloads constructor(activity: android.content.Context, clo
         try {
             context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()).addCategory(Intent.CATEGORY_BROWSABLE))
         } catch (_: RuntimeException) {
-            Toast.makeText(context, "Не удалось открыть ссылку в браузере", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, R.string.about_browser_error, Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -144,7 +142,8 @@ class AboutPage @JvmOverloads constructor(activity: android.content.Context, clo
             setPadding(dp(20), dp(12), dp(20), dp(32))
         }
         addView(page, MATCH_PARENT, WRAP_CONTENT)
-        page.addView(label("‹  Профиль", 16f, amber).apply {
+        val back = context.getString(R.string.touch_back_label, context.getString(R.string.nav_profile))
+        page.addView(label(back, 16f, amber).apply {
             minimumHeight = dp(48)
             isFocusable = true
             setOnClickListener { close() }
@@ -159,43 +158,42 @@ class AboutPage @JvmOverloads constructor(activity: android.content.Context, clo
         val current = installedTouchRelease(version, BuildConfig.VERSION_CODE)
         val allowPreviews = current?.prerelease != null
         page.addView(label(current?.label ?: version, 16f, muted))
-        val hint = if (allowPreviews) "Проверка через GitHub включает предварительные сборки."
-            else "Проверяются стабильные выпуски на GitHub."
+        val hint = context.getString(if (allowPreviews) R.string.about_preview_hint else R.string.about_stable_hint)
         val status = label(hint, 14f, muted).apply {
             setPadding(0, dp(18), 0, dp(6))
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
         page.addView(status)
-        val check = button("Проверить обновления", true) {
+        val check = button(context.getString(R.string.about_check_update), true) {
             if (request?.isActive == true) return@button
-            status.text = "Проверяем выпуски на GitHub…"
+            status.setText(R.string.about_checking)
             request = findViewTreeLifecycleOwner()?.lifecycleScope?.launch {
                 val latest = withContext(Dispatchers.IO) {
                     runCatching { latestTouchRelease(allowPreviews) }.getOrNull()
                 }
                 when {
-                    latest == null || current == null -> status.text = "Не удалось проверить обновления. Попробуй позже."
-                    latest <= current -> status.text = "Установлена актуальная версия."
+                    latest == null || current == null -> status.setText(R.string.about_check_failed)
+                    latest <= current -> status.setText(R.string.about_up_to_date)
                     else -> {
-                        status.text = "Доступно обновление до ${latest.label}."
+                        status.text = context.getString(R.string.about_update_available, latest.label)
                         open("$PROJECT/releases/tag/${latest.tag}")
                     }
                 }
             }
         }
         page.addView(check)
-        page.addView(button("Все выпуски  ↗") { open("$PROJECT/releases") })
-        page.addView(label("О приложении", 19f).apply {
+        page.addView(button(context.getString(R.string.about_all_releases)) { open("$PROJECT/releases") })
+        page.addView(label(context.getString(R.string.about_heading), 19f).apply {
             typeface = Typeface.create(onest, Typeface.BOLD)
             setPadding(0, dp(28), 0, dp(4))
         })
-        page.addView(label("Неофициальный клиент для Android на основе Torsher для Android TV.", 15f, muted))
+        page.addView(label(context.getString(R.string.about_description), 15f, muted))
         if (activity is ComponentActivity) {
-            page.addView(button("Конфиденциальность") { activity.showPrivacyNotice() })
+            page.addView(button(context.getString(R.string.about_privacy)) { activity.showPrivacyNotice() })
         }
-        page.addView(button("Автор адаптации · onedering  ↗") { open("https://github.com/onedering") })
-        page.addView(button("Исходный код · Torsher Touch  ↗") { open(PROJECT) })
-        page.addView(button("Оригинальный проект · Torsher  ↗") { open("https://github.com/torsher-app/torsher") })
+        page.addView(button(context.getString(R.string.about_port_author)) { open("https://github.com/onedering") })
+        page.addView(button(context.getString(R.string.about_source)) { open(PROJECT) })
+        page.addView(button(context.getString(R.string.about_original)) { open("https://github.com/torsher-app/torsher") })
     }
 
     fun dispose() {

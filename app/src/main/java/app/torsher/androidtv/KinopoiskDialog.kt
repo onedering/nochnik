@@ -20,6 +20,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toDrawable
@@ -66,12 +68,13 @@ private object LocalCsv : ActivityResultContracts.OpenDocument() {
 private fun KinopoiskForm(api: NativeCatalog, dialog: ComponentDialog, onApplied: () -> Unit) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val resources = LocalResources.current
     var session by remember { mutableStateOf<KinopoiskImport?>(null) }
     var file by remember { mutableStateOf<KinopoiskCsv?>(null) }
     var preview by remember { mutableStateOf<KinopoiskPreview?>(null) }
     var result by remember { mutableStateOf<KinopoiskResult?>(null) }
     var status by remember { mutableStateOf<String?>(null) }
-    var problem by remember { mutableStateOf<String?>(null) }
+    var problem by remember { mutableStateOf<Int?>(null) }
     var matching by remember { mutableStateOf<Job?>(null) }
     var cancelling by remember { mutableStateOf(false) }
 
@@ -84,15 +87,15 @@ private fun KinopoiskForm(api: NativeCatalog, dialog: ComponentDialog, onApplied
             try {
                 action()
             } catch (e: CancellationException) {
-                if (isActive) problem = "Сеанс изменился. Открой импорт заново."
+                if (isActive) problem = R.string.kinopoisk_session_changed
                 throw e
             } catch (e: Exception) {
                 problem = when {
-                    e is KinopoiskProblem -> e.message
-                    applying -> "Результат не подтверждён. Проверь импорт в панели Torsher перед повторной попыткой."
-                    e is NativeCatalog.Failure && e.status in 401..403 -> "Для импорта войди как владелец сервера."
-                    e is NativeCatalog.Failure && e.status == 409 -> "Профиль изменился. Открой импорт заново."
-                    else -> "Не удалось получить ответ Torsher. Проверь подключение и импорт в панели."
+                    e is KinopoiskProblem -> e.messageRes
+                    applying -> R.string.kinopoisk_apply_unconfirmed
+                    e is NativeCatalog.Failure && e.status in 401..403 -> R.string.kinopoisk_owner_required
+                    e is NativeCatalog.Failure && e.status == 409 -> R.string.kinopoisk_profile_changed
+                    else -> R.string.kinopoisk_no_response
                 }
             } finally {
                 status = null
@@ -102,10 +105,10 @@ private fun KinopoiskForm(api: NativeCatalog, dialog: ComponentDialog, onApplied
     }
 
     LaunchedEffect(api) {
-        runStep("Проверяем профиль…") { session = KinopoiskImport.open(api) }
+        runStep(resources.getString(R.string.kinopoisk_checking_profile)) { session = KinopoiskImport.open(api) }
     }
     val picker = rememberLauncherForActivityResult(LocalCsv) { uri ->
-        if (uri != null) runStep("Читаем файл на устройстве…") {
+        if (uri != null) runStep(resources.getString(R.string.kinopoisk_reading_file)) {
             file = withContext(Dispatchers.IO) {
                 try {
                     require(uri.scheme == "content")
@@ -115,7 +118,7 @@ private fun KinopoiskForm(api: NativeCatalog, dialog: ComponentDialog, onApplied
                 } catch (e: KinopoiskProblem) {
                     throw e
                 } catch (_: Exception) {
-                    throw KinopoiskProblem("Не удалось прочитать файл. Выбери локальный CSV.")
+                    throw KinopoiskProblem(R.string.kinopoisk_read_failed)
                 }
             }
         }
@@ -127,7 +130,7 @@ private fun KinopoiskForm(api: NativeCatalog, dialog: ComponentDialog, onApplied
             .background(Palette.panel, RoundedCornerShape(24.dp))
             .verticalScroll(rememberScrollState()).padding(ScreenInset),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Label("Оценки Кинопоиска", 23, Modifier.semantics { heading() }, bold = true)
+            Label(stringResource(R.string.kinopoisk_heading), 23, Modifier.semantics { heading() }, bold = true)
             val active = session
             val data = file
             val review = preview
@@ -137,51 +140,55 @@ private fun KinopoiskForm(api: NativeCatalog, dialog: ComponentDialog, onApplied
             when {
                 status != null -> Label(status.orEmpty(), 16, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                 summary != null -> {
-                    Label("Добавлено " + summary.imported + " · Без изменений " + summary.unchanged +
-                        " · На проверке " + summary.unmatched, 17, lines = Int.MAX_VALUE)
-                    Label("Сверить спорные записи и отменить последний импорт можно в панели Torsher.",
+                    Label(
+                        stringResource(R.string.kinopoisk_result, summary.imported, summary.unchanged, summary.unmatched),
+                        17, lines = Int.MAX_VALUE,
+                    )
+                    Label(stringResource(R.string.kinopoisk_result_hint),
                         15, color = Palette.muted, lines = Int.MAX_VALUE)
                 }
                 active != null && data == null -> {
-                    Label("Выбери kinopoisk_ratings.csv из TyranR/kinopoisk-ratings-export. " +
-                        "До 4 МБ и 20 000 строк. Файл откроется на устройстве.",
+                    Label(stringResource(R.string.kinopoisk_file_hint),
                         15, lines = Int.MAX_VALUE)
-                    Label("Нужны колонки Title, Year, Title Type, Your Rating и Kinopoisk ID. " +
-                        "История серий, даты и фильмы без оценок не переносятся.",
+                    Label(stringResource(R.string.kinopoisk_columns_hint),
                         15, color = Palette.muted, lines = Int.MAX_VALUE)
-                    ShellButton("Выбрать CSV", primary = true, onClick = {
+                    ShellButton(stringResource(R.string.kinopoisk_choose_csv), primary = true, onClick = {
                         try {
                             picker.launch(arrayOf("text/*", "application/csv", "application/vnd.ms-excel",
                                 "application/octet-stream"))
                         } catch (_: android.content.ActivityNotFoundException) {
-                            problem = "На устройстве нет приложения для выбора файлов."
+                            problem = R.string.kinopoisk_no_picker
                         }
                     })
                 }
                 active != null && data != null && review == null && problem == null -> {
                     val movies = data.ratings.count { it.movie }
-                    Label("Фильмы " + movies + " · Сериалы " + (data.ratings.size - movies), 17, bold = true)
-                    Label("Дубли " + data.duplicates + " · Пропущено " + data.skipped, 15, color = Palette.muted)
-                    for (row in data.ratings.take(3)) Label(row.title + " (" + row.year + ") · " + row.score + "/10", 15)
-                    Label("На сервер Torsher уйдут только название, год, тип и оценка. " +
-                        "Для поиска совпадений сервер обращается к TMDB. Перед записью появится ещё один шаг.",
+                    Label(stringResource(R.string.kinopoisk_title_counts, movies, data.ratings.size - movies),
+                        17, bold = true)
+                    Label(stringResource(R.string.kinopoisk_skipped_counts, data.duplicates, data.skipped),
+                        15, color = Palette.muted)
+                    for (row in data.ratings.take(3)) {
+                        Label(stringResource(R.string.kinopoisk_row, row.title, row.year, row.score), 15)
+                    }
+                    Label(stringResource(R.string.kinopoisk_match_hint),
                         15, lines = Int.MAX_VALUE)
-                    ShellButton("Отправить на сверку", primary = true, onClick = {
-                        matching = runStep("Сверяем с каталогом…") {
-                            preview = active.match(data) { done, total -> status = "Сверено $done из $total" }
+                    ShellButton(stringResource(R.string.kinopoisk_submit_match), primary = true, onClick = {
+                        matching = runStep(resources.getString(R.string.kinopoisk_matching)) {
+                            preview = active.match(data) { done, total ->
+                                status = resources.getString(R.string.kinopoisk_match_progress, done, total)
+                            }
                         }
                     })
                 }
                 active != null && review != null && problem == null -> {
-                    Label("Новых оценок " + review.fresh, 18, bold = true)
-                    Label("Уже совпадают " + review.same + " · Сохраним прежние " + review.conflicts,
+                    Label(stringResource(R.string.kinopoisk_new_count, review.fresh), 18, bold = true)
+                    Label(stringResource(R.string.kinopoisk_conflict_counts, review.same, review.conflicts),
                         15, lines = Int.MAX_VALUE)
-                    Label("Спорные " + review.unsure + " · Без совпадений " + review.missing +
-                        ". Эти записи останутся на проверке в панели после импорта.", 15, lines = Int.MAX_VALUE)
-                    Label("Torsher считает оценённые фильмы просмотренными и убирает их из «Буду смотреть». " +
-                        "Датой новой оценки станет день импорта.", 15, color = Palette.muted, lines = Int.MAX_VALUE)
-                    if (review.fresh > 0) ShellButton("Добавить новые оценки", primary = true, onClick = {
-                        runStep("Сохраняем оценки…", applying = true) {
+                    Label(stringResource(R.string.kinopoisk_unmatched_counts, review.unsure, review.missing),
+                        15, lines = Int.MAX_VALUE)
+                    Label(stringResource(R.string.kinopoisk_watchlist_hint), 15, color = Palette.muted, lines = Int.MAX_VALUE)
+                    if (review.fresh > 0) ShellButton(stringResource(R.string.kinopoisk_add_ratings), primary = true, onClick = {
+                        runStep(resources.getString(R.string.kinopoisk_saving), applying = true) {
                             result = active.apply(review)
                             onApplied()
                         }
@@ -189,18 +196,18 @@ private fun KinopoiskForm(api: NativeCatalog, dialog: ComponentDialog, onApplied
                 }
             }
             problem?.let {
-                Label(it, 15, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                Label(stringResource(it), 15, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     color = Palette.bad, lines = Int.MAX_VALUE)
             }
             if (active?.hasJob == true && summary == null) {
-                Label("При закрытии сверка останется в панели Torsher.", 14, color = Palette.muted, lines = Int.MAX_VALUE)
-                ShellButton("Отменить сверку", primary = false, topGap = false,
+                Label(stringResource(R.string.kinopoisk_close_hint), 14, color = Palette.muted, lines = Int.MAX_VALUE)
+                ShellButton(stringResource(R.string.kinopoisk_cancel_match), primary = false, topGap = false,
                     enabled = !cancelling && (status == null || matching?.isActive == true), onClick = {
                         if (!cancelling) {
                             cancelling = true
                             scope.launch {
                                 matching?.cancelAndJoin()
-                                runStep("Отменяем сверку…") {
+                                runStep(resources.getString(R.string.kinopoisk_cancelling)) {
                                     active.cancel()
                                     dialog.dismiss()
                                 }?.join()
@@ -209,7 +216,8 @@ private fun KinopoiskForm(api: NativeCatalog, dialog: ComponentDialog, onApplied
                         }
                     })
             }
-            ShellButton("Закрыть", primary = false, enabled = status == null, topGap = false, onClick = dialog::dismiss)
+            ShellButton(stringResource(R.string.extras_close), primary = false,
+                enabled = status == null, topGap = false, onClick = dialog::dismiss)
         }
     }
 }

@@ -20,6 +20,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -47,8 +48,9 @@ internal fun ComponentActivity.showPrivacyNotice() {
 @Composable
 internal fun PrivacyNotice(close: () -> Unit) {
     val context = LocalContext.current
-    val paragraphs = remember(context) {
-        context.assets.open("privacy.md").bufferedReader().useLines { lines ->
+    val asset = stringResource(R.string.privacy_notice_asset)
+    val paragraphs = remember(context, asset) {
+        context.assets.open(asset).bufferedReader().useLines { lines ->
             lines.filter(String::isNotBlank).map {
                 it.replace("**", "").replace("`", "").replaceFirst(Regex("^- "), "• ")
                     .replace(Regex("""\[([^]]+)]\(([^)]+)\)"""), "$1 ($2)")
@@ -73,7 +75,7 @@ internal fun PrivacyNotice(close: () -> Unit) {
                         bold = heading, lines = Int.MAX_VALUE)
                 }
             }
-            TvAction("Закрыть", Modifier.fillMaxWidth().focusRequester(focus).onPreviewKeyEvent {
+            TvAction(stringResource(R.string.extras_close), Modifier.fillMaxWidth().focusRequester(focus).onPreviewKeyEvent {
                 val direction = when (it.nativeKeyEvent.keyCode) {
                     KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_PAGE_DOWN -> 1
                     KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_PAGE_UP -> -1

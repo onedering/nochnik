@@ -44,7 +44,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "w1000dp-h700dp")
+@Config(sdk = [35], qualifiers = "ru-w1000dp-h700dp")
 class NativeUiTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
@@ -112,7 +112,7 @@ class NativeUiTest {
         hasText(label) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
     )
 
-    @Config(qualifiers = "w412dp-h915dp-port")
+    @Config(qualifiers = "ru-w412dp-h915dp-port")
     @Test fun titleOpensFullPageDirectlyAndBackKeepsCurrentTab() {
         var target = ""
         lateinit var pages: NativeScreens
@@ -198,7 +198,7 @@ class NativeUiTest {
         tab("Главное").assertIsSelected()
     }
 
-    @Config(qualifiers = "w800dp-h1280dp-port")
+    @Config(qualifiers = "ru-w800dp-h1280dp-port")
     @Test fun pullRotatesTheHeroAndGenreWithoutDuplicatingTheOriginalRow() {
         val api = NativeCatalog("https://example.invalid", jsonLoader = { url ->
             when (url.path) {
@@ -218,14 +218,15 @@ class NativeUiTest {
         compose.setContent { NativeHome(api, "all", {}, {}, mix = mix) {} }
         awaitText("First hero")
         val before = homeTopics("all", mix.seed).first()
-        awaitText(before.label)
+        val resources = compose.activity.resources
+        awaitText(before.label(resources))
         awaitText("Genre ${before.genre}")
         compose.onNodeWithTag("home-pager").performTouchInput { swipeDown() }
         awaitText("Second hero")
         val after = homeTopics("all", mix.seed, 1).first()
-        awaitText(after.label)
+        awaitText(after.label(resources))
         awaitText("Genre ${after.genre}")
-        compose.onNodeWithText(before.label).assertDoesNotExist()
+        compose.onNodeWithText(before.label(resources)).assertDoesNotExist()
         compose.onNodeWithText("Duplicate").assertDoesNotExist()
         assertEquals(1, mix.round("all"))
         assertEquals(0, mix.round("series"))
@@ -245,7 +246,7 @@ class NativeUiTest {
         }
     }
 
-    @Config(qualifiers = "w412dp-h915dp-port")
+    @Config(qualifiers = "ru-w412dp-h915dp-port")
     @Test fun phoneHomeRetryShowsLoadingAndReloadsAfterOwnerSessionRenewal() {
         val renewals = AtomicInteger()
         val allowRenewal = CompletableDeferred<Unit>()
@@ -295,7 +296,7 @@ class NativeUiTest {
         assertEquals(1, reads.get())
     }
 
-    @Config(qualifiers = "w412dp-h915dp-port")
+    @Config(qualifiers = "ru-w412dp-h915dp-port")
     @Test fun homeRecoversWhenConnectionReturnsDuringAnUnfinishedLoad() {
         val releaseOfflineLoad = CompletableDeferred<Unit>()
         val rows = AtomicInteger()
@@ -390,7 +391,7 @@ class NativeUiTest {
         awaitText("First two")
     }
 
-    @Config(qualifiers = "w412dp-h915dp-port")
+    @Config(qualifiers = "ru-w412dp-h915dp-port")
     @Test fun searchWaitsForTapAndClearsFocusOnSubmit() {
         // Android restores focus to the first field in hardware keyboard mode.
         InstrumentationRegistry.getInstrumentation().setInTouchMode(true)
@@ -410,7 +411,7 @@ class NativeUiTest {
         awaitText("Result Solaris")
     }
 
-    @Config(qualifiers = "w1280dp-h800dp-land-mdpi")
+    @Config(qualifiers = "ru-w1280dp-h800dp-land-mdpi")
     @Test fun searchResultOpensOnceAcrossTabletRotationAndKeepsTheQuery() {
         InstrumentationRegistry.getInstrumentation().setInTouchMode(true)
         val targets = mutableListOf<String>()
@@ -475,7 +476,7 @@ class NativeUiTest {
         }
     }
 
-    @Config(qualifiers = "w800dp-h1280dp-port")
+    @Config(qualifiers = "ru-w800dp-h1280dp-port")
     @Test fun hiddenScreenWaitsForLoginAndRefreshesOnceAfterChanges() {
         lateinit var pages: NativeScreens
         compose.runOnIdle {

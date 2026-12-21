@@ -1,20 +1,36 @@
 package app.torsher.androidtv
 
+import android.content.res.Resources
+import androidx.annotation.StringRes
 import kotlin.random.Random
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 
-internal data class HomeTopic(val type: String, val genre: String, val label: String)
+internal data class HomeTopic(
+    val type: String,
+    val genre: String,
+    @StringRes val labelRes: Int,
+    val showType: Boolean,
+) {
+    fun label(resources: Resources): String {
+        val name = resources.getString(labelRes)
+        if (!showType) return name
+        val category = resources.getString(if (type == "movies") R.string.nav_movies else R.string.nav_series)
+        return resources.getString(R.string.catalog_typed_genre, category, name)
+    }
+}
 
 // Genre IDs shared by TMDB movies and TV, followed by movie-only genres.
 private val sharedGenres = listOf(
-    "35" to "Комедии", "80" to "Криминал", "9648" to "Детективы",
-    "18" to "Драмы", "16" to "Анимация", "10751" to "Для всей семьи",
+    "35" to R.string.catalog_genre_comedy, "80" to R.string.catalog_genre_crime,
+    "9648" to R.string.catalog_genre_mystery, "18" to R.string.catalog_genre_drama,
+    "16" to R.string.catalog_genre_animation, "10751" to R.string.catalog_genre_family,
 )
 private val movieGenres = listOf(
-    "878" to "Фантастика", "12" to "Приключения", "28" to "Боевики",
-    "53" to "Триллеры", "27" to "Ужасы", "10749" to "Мелодрамы",
+    "878" to R.string.catalog_genre_science_fiction, "12" to R.string.catalog_genre_adventure,
+    "28" to R.string.catalog_genre_action, "53" to R.string.catalog_genre_thriller,
+    "27" to R.string.catalog_genre_horror, "10749" to R.string.catalog_genre_romance,
 )
 
 internal fun homeTopics(mode: String, seed: Long, round: Int = 0): List<HomeTopic> {
@@ -24,14 +40,9 @@ internal fun homeTopics(mode: String, seed: Long, round: Int = 0): List<HomeTopi
     val random = Random((seed + cycle) xor mode.hashCode().toLong())
     val shuffled = choices.shuffled(random)
     val start = (round * 3) % choices.size
-    return (shuffled.drop(start) + shuffled.take(start)).mapIndexed { index, (id, name) ->
+    return (shuffled.drop(start) + shuffled.take(start)).mapIndexed { index, (id, labelRes) ->
         val type = if (mode != "all") mode else if ((seed + round + index) % 2 == 0L) "movies" else "series"
-        val label = when {
-            mode != "all" -> name
-            type == "movies" -> "Фильмы · $name"
-            else -> "Сериалы · $name"
-        }
-        HomeTopic(type, id, label)
+        HomeTopic(type, id, labelRes, showType = mode == "all")
     }
 }
 

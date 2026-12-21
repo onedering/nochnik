@@ -12,6 +12,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.*
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import kotlin.random.Random
@@ -63,7 +64,7 @@ internal fun PullToShuffle(onRefresh: () -> Unit, content: @Composable ColumnSco
     Box(Modifier.fillMaxSize().nestedScroll(scroll)) {
         Column(Modifier.fillMaxSize(), content = content)
         if (progress > 0f) {
-            Label(if (pull >= threshold) "Отпусти, чтобы обновить" else "Потяни вниз", 14,
+            Label(stringResource(if (pull >= threshold) R.string.catalog_release_to_refresh else R.string.catalog_pull_down), 14,
                 color = Gold, bold = true, modifier = Modifier.align(Alignment.TopCenter).graphicsLayer {
                     alpha = progress
                     translationY = threshold * (.55f * progress - .4f)

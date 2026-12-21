@@ -1,0 +1,15 @@
+<resources>
+  <string name="web_sections">栏目</string>
+  <string name="web_title">查看详情</string>
+  <string name="web_trailer">预告片</string>
+  <string name="web_watch_trailer">观看预告片</string>
+  <string name="web_play">播放</string>
+  <string name="web_pause">暂停</string>
+  <string name="web_forward">快进 10 秒</string>
+  <string name="web_backward">快退 10 秒</string>
+  <string name="web_collection">片单</string>
+  <string name="web_like">类似《%1$s》</string>
+  <string name="web_like_recent">与看过的影片相似</string>
+  <string name="web_sign_in">请连接此设备并选择 Torsher 个人资料。</string>
+  <string name="web_open">在 Torsher 中打开</string>
+</resources>

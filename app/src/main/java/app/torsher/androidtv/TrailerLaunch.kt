@@ -27,14 +27,15 @@ internal class TrailerLaunch(private val activity: ComponentActivity) {
     fun open(title: TrailerTitle, stillVisible: () -> Boolean) {
         if (request?.isActive == true || !stillVisible()) return
         request = activity.lifecycleScope.launch {
-            val url = trailerUrl(title, trailerCredential(activity))
+            val preferEnglish = activity.resources.configuration.locales[0]?.language == "en"
+            val url = trailerUrl(title, trailerCredential(activity), preferEnglish)
             if (!activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) || !stillVisible()) return@launch
             try {
                 activity.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()).addCategory(Intent.CATEGORY_BROWSABLE))
             } catch (_: ActivityNotFoundException) {
-                Toast.makeText(activity, "Установи браузер или приложение YouTube", Toast.LENGTH_LONG).show()
+                Toast.makeText(activity, R.string.trailer_install_browser, Toast.LENGTH_LONG).show()
             } catch (_: SecurityException) {
-                Toast.makeText(activity, "Android запретил открытие ссылки", Toast.LENGTH_LONG).show()
+                Toast.makeText(activity, R.string.trailer_link_blocked, Toast.LENGTH_LONG).show()
             }
         }
     }

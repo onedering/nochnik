@@ -3,6 +3,7 @@ Use the trusted stylesheet from the Torsher 1.11.0 web client.
 Exercises synthetic DOM fixtures, not the native Android shell.
 """
 import sys
+from web_labels import localize
 import tempfile
 from pathlib import Path
 import re,json,subprocess,os
@@ -10,6 +11,7 @@ a=Path(__file__).resolve().parents[1] / 'app/src/main/assets'
 css=re.sub(r'\[data-v-[a-z0-9]+\]','',Path(sys.argv[1]).read_text())
 css=re.sub(r'@font-face\{[^}]*\}','',css)
 js=(a/'touch.js').read_text().replace('"/*MOBILE_CSS*/"',json.dumps('\n'.join((a/name).read_text() for name in ('mobile.css','pixel.css','appearance.css'))))+'\n'+(a/'discover.js').read_text()+'\n'+(a/'shelf.js').read_text()+'\n'+(a/'covers.js').read_text()+'\n'+(a/'sheet.js').read_text()
+overlays = {locale: localize(js, locale) for locale in ("ru", "en")}
 poster='<button class="poster-card"><span class="poster-card__frame"></span><span class="poster-card__title">Дорога к звёздам</span></button>'
 row='<section class="row"><h2 class="row__title">Популярное</h2><div class="row__clip row__clip--native"><div class="row__track">'+('<div class="row__item">'+poster+'</div>')*11+'</div></div></section>'
 screens={'home':'<main class="home"><div class="home__hero"><div class="hero hero--compact"><h1 class="hero__title">Дорога к звёздам</h1><p class="hero__overview">Фильм о путешествии.</p></div></div><div class="home__rows home__rows--native">'+row*6+'</div></main>',
@@ -120,7 +122,7 @@ async function checkTrailer(main) {
    return el.contains(hit(r.left+r.width/2,r.top+r.height/2));
  };
  check(link instanceof HTMLAnchorElement && link.getAttribute('href')==='torsher-touch://trailer' &&
-       link.textContent==='Трейлер' && link.tabIndex===0,'trailer link');
+       link.textContent===EXPECTED.trailer && link.tabIndex===0,'trailer link');
  const preview=rect('.tt-trailer'), label=rect('.tt-trailer span');
  check(label.height>=44 && label.left>=rect('.screen-back').right && label.top>=0 &&
        label.bottom<=preview.bottom && preview.bottom<=rect('.title__name').top,'trailer overlap');
@@ -236,23 +238,28 @@ async function checkTrailer(main) {
  check(params.get('type')==='series'&&params.get('genre')==='18'&&params.get('rating')==='7'&&params.get('decade')==='1990','params');
  check($('.tt-copy h2').textContent==='Пример','result');
  check($('.tt-picker').scrollWidth<=innerWidth,'picker overflow');
- mode='empty';$('.tt-form button').click();await tick();check($('.tt-message').textContent.includes('Ничего'),'empty');
- mode='error';$('.tt-form button').click();await tick();check($('.tt-message').textContent.includes('профиль'),'401');
+ mode='empty';$('.tt-form button').click();await tick();check($('.tt-message').textContent.includes(EXPECTED.empty),'empty');
+ mode='error';$('.tt-form button').click();await tick();check($('.tt-message').textContent.includes(EXPECTED.auth),'401');
  mode='ok';$('.tt-form button').click();await tick();$('.tt-copy button').click();await tick();
  check(location.hash==='#/title/tmdb:movie:42'&&!$('.tt-picker'),'navigation');
 })().catch(e=>report.push(String(e))).finally(()=>{document.title=JSON.stringify(report)});
 """
 work = tempfile.TemporaryDirectory()
 os.chdir(work.name)
-for w,h in [(412,923),(923,412),(412,855),(923,344),(800,1280),(1280,800),(800,1212),(1280,732),(768,1024),(1024,768),(360,800),(800,360)]:
- data=test.replace('WIDTH',str(w)).replace('SCREENS',json.dumps(screens))
+sizes = [(412,923),(923,412),(412,855),(923,344),(800,1280),(1280,800),(800,1212),(1280,732),(768,1024),(1024,768),(360,800),(800,360)]
+# The host DOM deliberately stays Russian when the overlay switches to English.
+for locale,(w,h) in [('en',size) for size in sizes[:6]] + [('ru',size) for size in sizes]:
+ js=overlays[locale]
+ expect = dict(trailer='Trailer', empty='No results', auth='profile') if locale == 'en' else dict(trailer='Трейлер', empty='Ничего', auth='профиль')
+ data='const EXPECTED='+json.dumps(expect)+';\n'+test.replace('WIDTH',str(w)).replace('SCREENS',json.dumps(screens))
  Path('fixture.html').write_text('<!doctype html><html lang="ru" data-platform="web"><head><meta charset="utf-8"><title>INCOMPLETE</title><style>'+css+'</style></head><body><div id="app">'+screens['home']+'</div><script>'+js+'</script><script>'+data+'</script></body></html>')
  args=[os.environ['CHROME'],'--disable-dev-shm-usage','--disable-gpu','--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND','--user-data-dir='+str(Path('testprofile').resolve()),'--window-size=%d,%d'%(w,h),'--virtual-time-budget=3000','--dump-dom',Path('fixture.html').resolve().as_uri()]
  html=subprocess.check_output(args,stderr=open('log','w'),timeout=15).decode()
  result = re.search(r'<title>(.*?)</title>',html)[1]
- print(w,h,result,flush=True)
+ print(locale,w,h,result,flush=True)
  if result != '[]': raise SystemExit(1)
 import html as markup
+js=overlays['ru']
 inner='<!doctype html><html lang="ru" data-platform="web"><head><meta charset="utf-8"><style>'+css+'</style></head><body><div id="app">'+screens['title']+'</div><script>'+js+'</script></body></html>'
 outer="""<!doctype html><title>wait</title><iframe style="border:0" srcdoc="SRC"></iframe><script>"""+title_checks+"""
 const f=document.querySelector('iframe');

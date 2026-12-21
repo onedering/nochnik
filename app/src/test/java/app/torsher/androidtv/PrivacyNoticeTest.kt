@@ -30,4 +30,15 @@ class PrivacyNoticeTest {
         button.performClick()
         compose.runOnIdle { assertTrue(closed) }
     }
+
+    @Test
+    @Config(qualifiers = "en-w360dp-h640dp-port-mdpi")
+    fun englishLocaleShowsTheBundledEnglishNotice() {
+        var closed = false
+        compose.setContent { PrivacyNotice { closed = true } }
+        compose.onNodeWithText("Privacy Policy", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Политика конфиденциальности", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Close").performClick()
+        compose.runOnIdle { assertTrue(closed) }
+    }
 }

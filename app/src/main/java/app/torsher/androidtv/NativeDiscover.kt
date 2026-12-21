@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -32,13 +33,11 @@ private val discoverPanel get() = Palette.surface
 private val discoverMuted get() = Palette.muted
 internal val titleKey = Regex("[A-Za-z0-9_][A-Za-z0-9_.:-]{0,255}")
 private val formats = listOf(
-    "movies" to "Фильмы", "series" to "Сериалы", "cartoons" to "Мультфильмы",
-    "cartoonSeries" to "Мультсериалы", "anime" to "Аниме"
+    "movies" to R.string.nav_movies, "series" to R.string.nav_series, "cartoons" to R.string.pick_cartoons,
+    "cartoonSeries" to R.string.pick_cartoon_series, "anime" to R.string.pick_anime
 )
-private val scores = listOf("" to "Любой", "6" to "От 6", "7" to "От 7", "8" to "От 8")
-private val years = listOf("" to "Все годы") + List(8) { i ->
-    val year = Calendar.getInstance()[Calendar.YEAR] / 10 * 10 - 10 * i
-    year.toString() to "$year-е"
+private val decades = List(8) { i ->
+    Calendar.getInstance()[Calendar.YEAR] / 10 * 10 - 10 * i
 }
 internal fun JSONObject.valueOfField(key: String) = if (isNull(key)) "" else optString(key).trim()
 internal fun JSONObject?.objects(key: String = "items"): List<JSONObject> {
@@ -106,7 +105,8 @@ private fun PickResult(api: NativeCatalog, pick: DiscoveryPick, open: (String) -
     val image = pick.image
     val score = (info.objects("ratings") + card.objects("ratings") + card.objects("posterRatings"))
         .firstOrNull { it.optString("source").equals("tmdb", true) }?.valueOfField("value")
-    val meta = listOf(pick.field("year"), if (pick.field("kind") == "movie") "Фильм" else "Сериал",
+    val kind = stringResource(if (pick.field("kind") == "movie") R.string.pick_movie else R.string.pick_series)
+    val meta = listOf(pick.field("year"), kind,
         if (score.isNullOrBlank()) "" else "TMDB $score").filter(String::isNotBlank).joinToString(" · ")
     Box(Modifier.fillMaxSize().clip(RoundedCornerShape(20.dp)).background(Palette.surface)
         .clickable(role = Role.Button) { open(card.getString("id")) }) {
@@ -179,7 +179,7 @@ fun NativeDiscover(api: NativeCatalog, open: (String) -> Unit, fallback: () -> U
     var previews by remember(api, viewer, filters) { mutableStateOf(emptyList<DiscoveryPick>()) }
     val result = history.getOrNull(cursor)
     var returning by remember(viewer, filters) { mutableStateOf(false) }
-    var message by remember(viewer, filters, round) { mutableStateOf("") }
+    var message by remember(viewer, filters, round) { mutableStateOf<Int?>(null) }
     var loading by remember(viewer, filters, round) { mutableStateOf(true) }
     val user = viewer.takeUnless { blocked }
     LaunchedEffect(api, retry) {
@@ -234,9 +234,9 @@ fun NativeDiscover(api: NativeCatalog, open: (String) -> Unit, fallback: () -> U
             api.checkEpoch(user.epoch)
             val pick = batch.firstOrNull()
             if (pick == null) {
-                message = "Ничего не нашлось. Попробуй изменить фильтры."
+                message = R.string.pick_no_results
             } else if (pick.id == lastId) {
-                message = "Других вариантов пока нет."
+                message = R.string.pick_no_more_results
             } else coroutineScope {
                 if (!prepared) previews = batch.drop(1)
                 val details = async { optionalData { api.title(pick.id, user) } }
@@ -267,7 +267,7 @@ fun NativeDiscover(api: NativeCatalog, open: (String) -> Unit, fallback: () -> U
             throw e
         } catch (e: Exception) {
             if (e is NativeCatalog.Failure && e.sessionChanged) blocked = true
-            else message = "Каталог недоступен. Попробуй ещё раз."
+            else message = R.string.pick_catalog_unavailable
         } finally {
             loading = false
         }
@@ -279,7 +279,7 @@ fun NativeDiscover(api: NativeCatalog, open: (String) -> Unit, fallback: () -> U
         returning = false
         if (cursor < history.lastIndex) {
             cursor++
-            message = ""
+            message = null
             return
         }
         loading = true
@@ -288,29 +288,36 @@ fun NativeDiscover(api: NativeCatalog, open: (String) -> Unit, fallback: () -> U
     val controls: @Composable (Modifier) -> Unit = { modifier ->
         Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Label("Что посмотреть", 23, bold = true, modifier = Modifier.weight(1f))
-                Label("Сбросить", 14, color = Gold, modifier = Modifier.clickable(role = Role.Button) {
+                Label(stringResource(R.string.pick_heading), 23, bold = true, modifier = Modifier.weight(1f))
+                Label(stringResource(R.string.pick_reset), 14, color = Gold, modifier = Modifier.clickable(role = Role.Button) {
                     type = "movies"; genre = ""; decade = ""; rating = ""; round++
                     if (blocked || genreFailed || shelfFailed) retry++
                 }.padding(vertical = 16.dp))
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                PickControl("Формат", formats, type, Modifier.weight(1f)) {
+                val options = formats.map { (value, label) -> value to stringResource(label) }
+                PickControl(stringResource(R.string.pick_format), options, type, Modifier.weight(1f)) {
                     if (type != it) { type = it; genre = ""; round++ }
                 }
-                val default = if (genres == null && !genreFailed && !blocked) "Загрузка…" else "Любой"
-                PickControl("Жанр", listOf("" to default) + genres.orEmpty(), genre, Modifier.weight(1f)) {
+                val default = stringResource(
+                    if (genres == null && !genreFailed && !blocked) R.string.pick_loading else R.string.pick_any
+                )
+                PickControl(stringResource(R.string.pick_genre), listOf("" to default) + genres.orEmpty(), genre, Modifier.weight(1f)) {
                     genre = it; round++
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                PickControl("Годы", years, decade, Modifier.weight(1f)) { decade = it; round++ }
-                PickControl("Рейтинг TMDB", scores, rating, Modifier.weight(1f)) { rating = it; round++ }
+                val years = listOf("" to stringResource(R.string.pick_all_years)) +
+                    decades.map { year -> year.toString() to stringResource(R.string.pick_decade, year) }
+                val scores = listOf("" to stringResource(R.string.pick_any)) +
+                    (6..8).map { score -> score.toString() to stringResource(R.string.pick_min_rating, score) }
+                PickControl(stringResource(R.string.pick_years), years, decade, Modifier.weight(1f)) { decade = it; round++ }
+                PickControl(stringResource(R.string.pick_rating), scores, rating, Modifier.weight(1f)) { rating = it; round++ }
             }
-            if (genreFailed) Label("Жанры недоступны. Остальные фильтры работают.", 14, color = discoverMuted)
+            if (genreFailed) Label(stringResource(R.string.pick_genres_unavailable), 14, color = discoverMuted)
             if (blocked) {
-                Label("Проверь подключение и выбор профиля.", 15)
-                Label("Открыть в витрине", 16, color = Gold, bold = true,
+                Label(stringResource(R.string.pick_check_profile), 15)
+                Label(stringResource(R.string.pick_open_showcase), 16, color = Gold, bold = true,
                     modifier = Modifier.clickable(role = Role.Button, onClick = fallback).padding(vertical = 14.dp))
             }
             val buttonEnabled = blocked || ready
@@ -320,26 +327,27 @@ fun NativeDiscover(api: NativeCatalog, open: (String) -> Unit, fallback: () -> U
                     if (blocked) { round++; retry++ } else next()
                 }.padding(12.dp), contentAlignment = Alignment.Center) {
                 val text = when {
-                    blocked -> "Повторить"
-                    loading -> "Ищем в каталоге…"
-                    cursor < history.lastIndex -> "Следующая карточка"
-                    result != null -> "Подобрать ещё"
-                    else -> "Подобрать случайно"
+                    blocked -> R.string.pick_retry
+                    loading -> R.string.pick_searching_catalog
+                    cursor < history.lastIndex -> R.string.pick_next
+                    result != null -> R.string.pick_another
+                    else -> R.string.pick_random
                 }
-                Label(text, 16, color = if (buttonEnabled) Palette.accentInk else Palette.muted, bold = true)
+                Label(stringResource(text), 16, color = if (buttonEnabled) Palette.accentInk else Palette.muted, bold = true)
             }
         }
     }
     val recommendation: @Composable (Modifier) -> Unit = { modifier ->
         Box(modifier.clip(RoundedCornerShape(20.dp)).background(Palette.surface),
             contentAlignment = Alignment.Center) {
+            val notice = message?.let { stringResource(it) }
             if (!blocked && (loading || result != null)) {
                 key(api, viewer, filters) {
                     PickCarousel(result, ready, cursor > 0, returning, ::next, previous = {
                         if (!loading && cursor > 0) {
                             returning = true
                             cursor--
-                            message = ""
+                            message = null
                         }
                     }) { card ->
                         PickResult(api, card) { id ->
@@ -347,17 +355,15 @@ fun NativeDiscover(api: NativeCatalog, open: (String) -> Unit, fallback: () -> U
                         }
                     }
                 }
-                if (message.isNotBlank()) {
-                    Label(message, 14, color = Color.White, modifier = Modifier.align(Alignment.TopStart)
+                if (notice != null) {
+                    Label(notice, 14, color = Color.White, modifier = Modifier.align(Alignment.TopStart)
                         .padding(12.dp).background(Color.Black.copy(alpha = .8f), RoundedCornerShape(12.dp))
                         .padding(10.dp))
                 }
             } else {
-                Label(when {
-                    blocked -> "Нет подключения"
-                    message.isNotBlank() -> message
-                    else -> "Выбираем фильм или сериал…"
-                }, 16, color = Palette.muted, modifier = Modifier.padding(18.dp))
+                val text = if (blocked) stringResource(R.string.pick_no_connection)
+                    else notice ?: stringResource(R.string.pick_choosing)
+                Label(text, 16, color = Palette.muted, modifier = Modifier.padding(18.dp))
             }
         }
     }
@@ -386,15 +392,15 @@ fun NativeDiscover(api: NativeCatalog, open: (String) -> Unit, fallback: () -> U
                 if (picks.items.isEmpty()) continue
                 item("label:" + picks.label) {
                     Column(Modifier.fillMaxWidth().padding(horizontal = ScreenInset)) {
-                        Label(picks.label, 20, bold = true, modifier = Modifier.semantics { heading() })
-                        if (picks.context.isNotEmpty()) Label(picks.context, 13, color = discoverMuted)
+                        Label(stringResource(picks.label), 20, bold = true, modifier = Modifier.semantics { heading() })
+                        picks.context?.let { Label(stringResource(it, picks.sourceCount), 13, color = discoverMuted) }
                     }
                 }
-                posterRows(gridWidth, picks.label, picks.items, api, open)
+                posterRows(gridWidth, picks.label.toString(), picks.items, api, open)
             }
             if (shelfFailed && !blocked) {
                 item {
-                    Label("Загрузить подборку ещё раз", 15, color = Gold, modifier = Modifier
+                    Label(stringResource(R.string.pick_retry_feed), 15, color = Gold, modifier = Modifier
                         .clickable(role = Role.Button) { retry++ }.padding(14.dp))
                 }
             }

@@ -37,22 +37,24 @@ private const val MAX_VIDEO_BYTES = 256 * 1024
 internal fun isTrailerKey(value: String): Boolean =
     value.length <= 4096 && (apiKey.matches(value) || readToken.matches(value))
 
-internal suspend fun trailerUrl(title: TrailerTitle, credential: String?): String =
-    resolveTrailer(title, credential) { it.toURL().openConnection() as HttpURLConnection }
+internal suspend fun trailerUrl(title: TrailerTitle, credential: String?, preferEnglish: Boolean = false): String =
+    resolveTrailer(title, credential, preferEnglish) { it.toURL().openConnection() as HttpURLConnection }
 
 internal suspend fun resolveTrailer(
     title: TrailerTitle,
     credential: String?,
+    preferEnglish: Boolean = false,
     open: (URI) -> HttpURLConnection
 ): String {
     currentCoroutineContext().ensureActive()
     val key = credential?.takeIf(::isTrailerKey) ?: return title.videosUrl
     val query = if (apiKey.matches(key)) "&api_key=$key" else ""
     val endpoint = "https://api.themoviedb.org/3/${title.kind}/${title.id}/videos"
+    val locales = if (preferEnglish) listOf("en-US", "ru-RU") else listOf("ru-RU", "en-US")
     return withContext(Dispatchers.IO) {
         try {
             withTimeoutOrNull(5_000) {
-                for (locale in listOf("ru-RU", "en-US")) {
+                for (locale in locales) {
                     currentCoroutineContext().ensureActive()
                     // URLConnection would automatically consult a process-wide cookie jar.
                     if (CookieHandler.getDefault() != null) return@withTimeoutOrNull null

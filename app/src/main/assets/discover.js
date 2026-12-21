@@ -8,12 +8,12 @@
     return node;
   };
   const page = make('section','tt-picker');
-  page.setAttribute('aria-label','Что посмотреть');
+  page.setAttribute('aria-label',ttText.pick_heading);
   const message = make('p','tt-message');
   message.setAttribute('role','status');
   const result = make('div','tt-result');
   const form = make('form','tt-form');
-  const pick = make('button','tt-primary','Подобрать случайно');
+  const pick = make('button','tt-primary',ttText.pick_random);
   const fields = {};
   const filters = make('div','tt-fields');
   function select(key,label,items) {
@@ -24,24 +24,24 @@
     box.append(input);
     filters.append(box);
   }
-  select('type','Формат',[['movies','Фильмы'],['series','Сериалы'],['cartoons','Мультфильмы'],['cartoonSeries','Мультсериалы'],['anime','Аниме']]);
-  select('genre','Жанр',[['','Любой']]);
-  select('decade','Годы',[['','Все годы'],...Array.from({length:8},(_,i)=> {
+  select('type',ttText.pick_format,[['movies',ttText.nav_movies],['series',ttText.nav_series],['cartoons',ttText.pick_cartoons],['cartoonSeries',ttText.pick_cartoon_series],['anime',ttText.pick_anime]]);
+  select('genre',ttText.pick_genre,[['',ttText.pick_any]]);
+  select('decade',ttText.pick_years,[['',ttText.pick_all_years],...Array.from({length:8},(_,i)=> {
     const decade = Math.floor(new Date().getFullYear()/10)*10-i*10;
-    return [String(decade),decade+'-е'];
+    return [String(decade),ttText.pick_decade.replace('%1$d', decade)];
   })]);
-  select('rating','Рейтинг TMDB',[['','Любой'],['6','От 6'],['7','От 7'],['8','От 8']]);
-  const reset = make('button','tt-reset','Сбросить');
+  select('rating',ttText.pick_rating,[['',ttText.pick_any],['6',ttText.pick_min_rating.replace('%1$d', '6')],['7',ttText.pick_min_rating.replace('%1$d', '7')],['8',ttText.pick_min_rating.replace('%1$d', '8')]]);
+  const reset = make('button','tt-reset',ttText.pick_reset);
   reset.type = 'button';
   const head = make('header','tt-head');
-  head.append(make('h1','','Что посмотреть'),reset);
+  head.append(make('h1','',ttText.pick_heading),reset);
   form.append(filters,pick);
   page.append(head,form,message,result);
   let current, genres, lastId, stopShelf;
   async function catalog(path, params, owner) {
     const url = new URL('./api/catalog/'+path,location.href);
     const lang = document.documentElement.lang || 'ru';
-    const language = lang==='ru'?'ru-RU':lang.replace('_','-');
+    const language = ttText.catalogLanguage || (lang==='ru'?'ru-RU':lang.replace('_','-'));
     url.search = new URLSearchParams({language,...params}).toString();
     const timeout = setTimeout(()=>owner.abort(),15000);
     try {
@@ -57,7 +57,7 @@
     result.removeAttribute('aria-busy');
     message.textContent = '';
     pick.disabled = false;
-    pick.textContent = 'Подобрать случайно';
+    pick.textContent = ttText.pick_random;
   }
   const genreCache = new Map();
   async function getGenres(type, owner) {
@@ -84,7 +84,7 @@
       fields.genre.disabled = false;
     } catch (e) {
       if (owner === genres) message.textContent = e.message === 'auth' ?
-        'Подключи устройство и выбери профиль в Torsher.' : 'Список жанров недоступен. Остальные фильтры работают.';
+        ttText.web_sign_in : ttText.pick_genres_unavailable;
     }
   }
   filters.onchange = event => {
@@ -105,9 +105,9 @@
     const body = make('div','tt-copy');
     const score = (info.ratings || card.ratings || []).find(r=>r.source==='tmdb');
     body.append(make('h2','',card.title),make('div','tt-meta',
-      [card.year,card.kind==='movie'?'Фильм':'Сериал',score && 'TMDB '+score.value].filter(Boolean).join(' · ')));
+      [card.year,card.kind==='movie'?ttText.pick_movie:ttText.pick_series,score && 'TMDB '+score.value].filter(Boolean).join(' · ')));
     if (info.overview || card.overview) body.append(make('p','',info.overview || card.overview));
-    const open = make('button','tt-primary','Открыть в Torsher');
+    const open = make('button','tt-primary',ttText.web_open);
     open.onclick = () => {
       const target = '#/title/'+encodeURIComponent(String(card.id)).replace(/%3A/g,':');
       window.touchPick(false);
@@ -124,7 +124,7 @@
     result.setAttribute('aria-busy','true');
     const owner = current = new AbortController();
     pick.disabled = true;
-    pick.textContent = 'Ищем в каталоге…';
+    pick.textContent = ttText.pick_searching_catalog;
     message.textContent = '';
     const query = {sort:'popularity',page:'1'};
     for (const k of Object.keys(fields)) if (fields[k].value) query[k]=fields[k].value;
@@ -141,7 +141,7 @@
       if (owner!==current) return;
       const fresh = cards.filter(c=>c.id!==lastId);
       if (fresh.length) cards=fresh;
-      if (!cards.length) { message.textContent='Ничего не нашлось. Попробуй изменить фильтры.'; return; }
+      if (!cards.length) { message.textContent=ttText.pick_no_results; return; }
       const card = cards[Math.floor(Math.random()*cards.length)];
       lastId = card.id;
       let info = {};
@@ -149,15 +149,15 @@
       if (current!==owner) return;
       message.textContent='';
       render(card,info);
-      pick.textContent='Подобрать ещё';
+      pick.textContent=ttText.pick_another;
 
     } catch (e) {
-      if (current===owner) message.textContent=e.message==='auth'?'Подключи устройство и выбери профиль в Torsher.':'Каталог недоступен. Попробуй ещё раз.';
+      if (current===owner) message.textContent=e.message==='auth'?ttText.web_sign_in:ttText.pick_catalog_unavailable;
     } finally { if (owner===current) {
       result.removeAttribute('aria-busy');
       if (message.textContent) {
         result.replaceChildren();
-        pick.textContent='Подобрать ещё';
+        pick.textContent=ttText.pick_another;
       }
       pick.disabled=false;
     } }

@@ -1,6 +1,8 @@
 package app.torsher.androidtv
 
+import android.content.res.Resources
 import android.net.Uri
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -13,14 +15,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import java.text.NumberFormat
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import org.json.JSONObject
-
-private val russian = Locale.forLanguageTag("ru-RU")
 
 private fun JSONObject.detail(key: String) = if (isNull(key)) "" else optString(key).trim()
 
@@ -36,25 +39,25 @@ private fun JSONObject.words(key: String): List<String> {
     }
 }
 
-private fun JSONObject.titleMeta(): String = buildList {
+private fun JSONObject.titleMeta(resources: Resources): String = buildList {
     val year = optInt("year")
     val end = optInt("endYear")
     if (year > 0) add(when {
-        optBoolean("ongoing") -> "$year – н. в."
-        end > year -> "$year–$end"
+        optBoolean("ongoing") -> resources.getString(R.string.catalog_year_ongoing, year)
+        end > year -> resources.getString(R.string.catalog_year_range, year, end)
         else -> "$year"
     })
     when (detail("kind")) {
-        "movie" -> add("Фильм")
-        "series" -> add("Сериал")
+        "movie" -> add(resources.getString(R.string.catalog_movie))
+        "series" -> add(resources.getString(R.string.catalog_series))
     }
     val count = optJSONArray("seasons")?.length() ?: 0
     val minutes = optInt("runtime")
-    if (count > 0) add("Сезонов: $count")
+    if (count > 0) add(resources.getString(R.string.catalog_season_count, count))
     else if (minutes > 0) add(when {
-        minutes < 60 -> "$minutes мин"
-        minutes % 60 == 0 -> "${minutes / 60} ч"
-        else -> "${minutes / 60} ч ${minutes % 60} мин"
+        minutes < 60 -> resources.getString(R.string.stats_minutes, minutes)
+        minutes % 60 == 0 -> resources.getString(R.string.catalog_runtime_hours, minutes / 60)
+        else -> resources.getString(R.string.stats_hours, minutes / 60, minutes % 60)
     })
     detail("certification").takeIf { it.isNotEmpty() }?.let { add(it) }
 }.joinToString("  ·  ")
@@ -66,25 +69,33 @@ private fun JSONObject.scoreLine(): String = parts("ratings").mapNotNull {
     else "$source " + String.format(Locale.ROOT, "%.1f", value)
 }.joinToString("     ")
 
-private fun JSONObject.facts(extra: JSONObject?): List<Pair<String, String>> = buildList {
-    fun fact(name: String, value: String) {
-        if (value.isNotBlank()) add(name to value)
+private fun JSONObject.facts(extra: JSONObject?, resources: Resources): List<Pair<String, String>> = buildList {
+    val locale = resources.configuration.locales[0] ?: Locale.getDefault()
+    fun fact(@StringRes name: Int, value: String) {
+        if (value.isNotBlank()) add(resources.getString(name) to value)
     }
     val release = detail("firstAirDate").ifBlank { parts("releases").firstOrNull()?.detail("date").orEmpty() }
     if (release.matches(Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}"))) {
-        fact("Премьера", release.split('-').reversed().joinToString("."))
+        val (year, month, day) = release.split('-')
+        fact(R.string.catalog_premiere, resources.getString(R.string.catalog_premiere_date, year, month, day))
     }
-    optInt("episodeCount").takeIf { it > 0 }?.let { fact("Серий", it.toString()) }
-    optInt("episodeRuntime").takeIf { it > 0 }?.let { fact("Серия", "$it мин") }
-    fact("Страна", words("countries").joinToString(", ") {
-        if (it.matches(Regex("[A-Za-z]{2}"))) Locale.Builder().setRegion(it).build().getDisplayCountry(russian) else it
+    optInt("episodeCount").takeIf { it > 0 }?.let { fact(R.string.catalog_episode_count, it.toString()) }
+    optInt("episodeRuntime").takeIf { it > 0 }?.let {
+        fact(R.string.catalog_episode_runtime, resources.getString(R.string.stats_minutes, it))
+    }
+    fact(R.string.catalog_country, words("countries").joinToString(", ") {
+        if (it.matches(Regex("[A-Za-z]{2}"))) Locale.Builder().setRegion(it).build().getDisplayCountry(locale) else it
     })
-    fact("Режиссёр", extra?.words("directors").orEmpty().joinToString(", "))
-    fact("Создатели", words("creators").joinToString(", "))
-    val money = NumberFormat.getIntegerInstance(russian)
-    optLong("budget").takeIf { it > 0 }?.let { fact("Бюджет", money.format(it) + " $") }
-    optLong("revenue").takeIf { it > 0 }?.let { fact("Сборы", money.format(it) + " $") }
-    fact("Студия", words("studios").joinToString(", "))
+    fact(R.string.catalog_director, extra?.words("directors").orEmpty().joinToString(", "))
+    fact(R.string.catalog_creators, words("creators").joinToString(", "))
+    val money = NumberFormat.getIntegerInstance(locale)
+    optLong("budget").takeIf { it > 0 }?.let {
+        fact(R.string.catalog_budget, resources.getString(R.string.catalog_usd_amount, money.format(it)))
+    }
+    optLong("revenue").takeIf { it > 0 }?.let {
+        fact(R.string.catalog_box_office, resources.getString(R.string.catalog_usd_amount, money.format(it)))
+    }
+    fact(R.string.catalog_studio, words("studios").joinToString(", "))
 }
 
 @Composable
@@ -105,14 +116,14 @@ private fun TitleIntro(title: JSONObject, play: () -> Unit, more: () -> Unit) {
         if (original.isNotBlank() && original != name) Label(original, 14, color = Palette.muted, lines = 4)
         val ratings = title.scoreLine()
         if (ratings.isNotEmpty()) Label(ratings, 16, color = Gold, bold = true, lines = Int.MAX_VALUE)
-        val meta = title.titleMeta()
+        val meta = title.titleMeta(LocalResources.current)
         if (meta.isNotEmpty()) Label(meta, 15, lines = Int.MAX_VALUE)
         val genres = title.words("genres").joinToString(", ")
         if (genres.isNotEmpty()) Label(genres, 15, color = Palette.muted, lines = Int.MAX_VALUE)
         if (title.optBoolean("hasSources", true)) {
-            TitleButton("Смотреть", Modifier.fillMaxWidth(), primary = true, action = play)
+            TitleButton(stringResource(R.string.catalog_watch), Modifier.fillMaxWidth(), primary = true, action = play)
         } else {
-            TitleButton("Открыть в витрине", Modifier.fillMaxWidth(), primary = true, action = more)
+            TitleButton(stringResource(R.string.catalog_open_showcase), Modifier.fillMaxWidth(), primary = true, action = more)
         }
     }
 }
@@ -125,7 +136,7 @@ private fun TitleHeader(api: NativeCatalog, id: String, title: JSONObject, wide:
     val launch = remember(activity) { activity?.let(::TrailerLaunch) }
     DisposableEffect(launch, id) { onDispose { launch?.cancel() } }
     val artwork = if (trailer == null || launch == null) Modifier else
-        Modifier.clickable(role = Role.Button, onClickLabel = "Открыть трейлер") {
+        Modifier.clickable(role = Role.Button, onClickLabel = stringResource(R.string.catalog_open_trailer)) {
             launch.open(trailer) { true }
         }
     val poster = title.detail("poster")
@@ -198,12 +209,14 @@ fun NativeTitle(
     Column(Modifier.fillMaxSize().background(Palette.bg)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            TitleButton("‹  Назад", action = back)
+            TitleButton(stringResource(R.string.touch_back_label, stringResource(R.string.catalog_back)), action = back)
             Spacer(Modifier.weight(1f))
-            Label("Torsher Touch", 15, color = Gold, bold = true, modifier = Modifier.padding(end = 8.dp))
+            Label(stringResource(R.string.app_name), 15, color = Gold, bold = true, modifier = Modifier.padding(end = 8.dp))
         }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             val title = data
+            val resources = LocalResources.current
+            val facts = remember(title, extra, LocalConfiguration.current) { title?.facts(extra, resources).orEmpty() }
             val wide = maxWidth >= 620.dp && maxWidth > maxHeight
             val columns = when {
                 maxWidth >= 780.dp -> 3
@@ -217,10 +230,11 @@ fun NativeTitle(
                     item {
                         Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                            Label(if (failed) "Не удалось загрузить карточку" else "Загружаем карточку…", 16, color = Palette.muted)
+                            Label(stringResource(if (failed) R.string.catalog_title_failed else R.string.catalog_loading_title),
+                                16, color = Palette.muted)
                             if (failed) {
-                                TitleButton("Повторить", primary = true) { attempt++ }
-                                TitleButton("Открыть в витрине", action = more)
+                                TitleButton(stringResource(R.string.catalog_retry), primary = true) { attempt++ }
+                                TitleButton(stringResource(R.string.catalog_open_showcase), action = more)
                             }
                         }
                     }
@@ -236,18 +250,19 @@ fun NativeTitle(
                     LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         items(seasons) { season ->
                             val number = season.optInt("number")
-                            TitleButton(if (number == 0) "Спецвыпуски" else "Сезон $number") {
+                            val label = if (number == 0) stringResource(R.string.catalog_specials)
+                                else stringResource(R.string.catalog_season, number)
+                            TitleButton(label) {
                                 watch("$path?season=$number")
                             }
                         }
                     }
                 }
-                val facts = title.facts(extra)
                 if (facts.isNotEmpty()) item { TitleFacts(facts, columns) }
                 val cast = extra?.parts("cast").orEmpty().map { it.detail("name") }.filter { it.isNotBlank() }.take(8)
                 if (cast.isNotEmpty()) item {
                     Column(Modifier.padding(horizontal = 18.dp)) {
-                        Label("В ролях", 20, bold = true)
+                        Label(stringResource(R.string.catalog_cast), 20, bold = true)
                         Label(cast.joinToString(", "), 15, color = Palette.muted, modifier = Modifier.padding(top = 8.dp), lines = Int.MAX_VALUE)
                     }
                 }
@@ -255,7 +270,7 @@ fun NativeTitle(
                     it.detail("id").isNotBlank() && it.detail("id") != id
                 }
                 if (similar.isNotEmpty()) {
-                    item { Label("Похожие", 20, bold = true, modifier = Modifier.padding(start = ScreenInset)) }
+                    item { Label(stringResource(R.string.catalog_similar), 20, bold = true, modifier = Modifier.padding(start = ScreenInset)) }
                     posterRows(maxWidth, "similar", similar.distinctBy { it.detail("id") }, api, open)
                 }
             }

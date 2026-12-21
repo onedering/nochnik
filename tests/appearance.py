@@ -7,13 +7,14 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+from web_labels import localize
 import tempfile
 
 assets = Path(__file__).resolve().parents[1] / 'app/src/main/assets'
 server = re.sub(r'\[data-v-[a-z0-9]+\]|@font-face\{[^}]*\}', '', Path(sys.argv[1]).read_text())
 base = '\n'.join([server, (assets/'mobile.css').read_text(), (assets/'pixel.css').read_text()])
 light = (assets/'appearance.css').read_text()
-shelf = (assets/'shelf.js').read_text()
+shelf = localize((assets/'shelf.js').read_text())
 
 fixture = """
 <div id="app">

@@ -81,9 +81,9 @@
     const link = document.createElement('a');
     link.className = 'tt-trailer';
     link.href = 'torsher-touch://trailer';
-    link.setAttribute('aria-label','Смотреть трейлер');
+    link.setAttribute('aria-label',ttText.web_watch_trailer);
     const label = document.createElement('span');
-    label.textContent = 'Трейлер';
+    label.textContent = ttText.web_trailer;
     link.append(label);
     // Keep Enter on this link out of the TV focus engine's current action.
     for (const type of ['keydown','keyup']) {
@@ -106,8 +106,8 @@
     if (!tabs) {
       tabs = document.createElement('nav');
       tabs.className = 'tt-tabs';
-      tabs.setAttribute('aria-label','Разделы');
-      for (const [path,name] of [['/','Главное'],['/movies','Фильмы'],['/series','Сериалы'],['/library','Библиотека'],['/catalog','Каталог']]) {
+      tabs.setAttribute('aria-label',ttText.web_sections);
+      for (const [path,name] of [['/',ttText.touch_home],['/movies',ttText.nav_movies],['/series',ttText.nav_series],['/library',ttText.nav_library],['/catalog',ttText.nav_catalog]]) {
         const a = document.createElement('a');
         a.href = '#'+path;
         a.textContent = name;
@@ -149,7 +149,7 @@
         if (!open) {
           open = document.createElement('button');
           open.className = 'tt-primary tt-open';
-          open.textContent = 'Открыть карточку';
+          open.textContent = ttText.web_title;
           hero.append(open);
         }
         open.onclick = () => matches[0].closest('.poster-card').click();

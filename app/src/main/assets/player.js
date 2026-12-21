@@ -88,7 +88,7 @@
       menu.className='tt-player-menu';
       menu.type='button';
       menu.textContent='•••';
-      menu.setAttribute('aria-label','Меню плеера');
+      menu.setAttribute('aria-label',ttText.touch_menu);
       menu.onclick=event=>{
         event.stopPropagation();
         window.torsherBridge.postMessage(JSON.stringify({type:'touch.menu'}));
@@ -110,7 +110,7 @@
       if (keyCode === 179) {
         const update = () => {
           const paused = video && video.paused;
-          button.setAttribute('aria-label',paused?'Воспроизвести':'Пауза');
+          button.setAttribute('aria-label',paused?ttText.web_play:ttText.web_pause);
           button.innerHTML = icon(paused?play:pause);
         };
         update();
@@ -124,7 +124,7 @@
         }
       } else {
         const forward = keyCode===228;
-        button.setAttribute('aria-label',(forward?'Вперёд':'Назад')+' на 10 секунд');
+        button.setAttribute('aria-label',forward?ttText.web_forward:ttText.web_backward);
         button.innerHTML = icon(forward?'<g transform="translate(34 0) scale(-1 1)">'+skip+'</g>':skip)+'<span>10</span>';
       }
       button.onclick = event => {

@@ -1,0 +1,5 @@
+<resources>
+  <string name="tv_showcase">Витрина</string>
+  <string name="tv_privacy">Конфиденциальность</string>
+  <string name="tv_exit">Выход</string>
+</resources>

@@ -1,0 +1,15 @@
+<resources>
+  <string name="web_sections">Разделы</string>
+  <string name="web_title">Открыть карточку</string>
+  <string name="web_trailer">Трейлер</string>
+  <string name="web_watch_trailer">Смотреть трейлер</string>
+  <string name="web_play">Воспроизвести</string>
+  <string name="web_pause">Пауза</string>
+  <string name="web_forward">Вперёд на 10 секунд</string>
+  <string name="web_backward">Назад на 10 секунд</string>
+  <string name="web_collection">Подборка</string>
+  <string name="web_like">Похоже на «%1$s»</string>
+  <string name="web_like_recent">Похожее на просмотренное</string>
+  <string name="web_sign_in">Подключи устройство и выбери профиль в Torsher.</string>
+  <string name="web_open">Открыть в Torsher</string>
+</resources>

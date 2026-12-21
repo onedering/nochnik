@@ -60,6 +60,7 @@ class NativeCatalog internal constructor(
     private val jsonLoader: (suspend (URI) -> JSONObject)? = null,
     private val renewHomeSession: suspend () -> Boolean = { false },
     private val onHomeSessionExpired: () -> Unit = {},
+    private val languageOverride: String? = null,
     private val cookieFor: (String) -> String? = { CookieManager.getInstance().getCookie(it) }
 ) {
     private fun encode(value: String) = URLEncoder.encode(value,"UTF-8").replace("+","%20")
@@ -307,7 +308,7 @@ class NativeCatalog internal constructor(
         checkEpoch(version)
         val ageLimit = if (current.isNull("ageLimit")) null else current.getInt("ageLimit")
         guestRoute = guest
-        return Viewer(current.getString("id"), locale.takeIf { it.matches(Regex("[a-z]{2}-[A-Z]{2}")) } ?: fallback,
+        return Viewer(current.getString("id"), languageOverride ?: locale.takeIf { it.matches(Regex("[a-z]{2}-[A-Z]{2}")) } ?: fallback,
             version, guest, ageLimit, (current.opt("name") as? String).orEmpty())
     }
 

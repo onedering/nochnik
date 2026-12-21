@@ -19,15 +19,15 @@ window.touchShelf = function touchShelf(page) {
     .tt-shelf .tt-year { display: block; font-size: 12px; color: var(--color-accent); margin-top: 3px; }
     .tt-shelf .tt-muted { font-size: 14px; color: #adadb5; }
   `);
-  const heading = make('h2','','Подборка');
+  const heading = make('h2','',ttText.web_collection);
   const rail = make('div','tt-stripe');
-  rail.append(make('span','tt-muted','Подбираем фильмы и сериалы…'));
+  rail.append(make('span','tt-muted',ttText.pick_choosing));
   host.append(css,heading,rail);
   page.append(host);
   let closed = false;
   const pending = new Set();
   const lang = (document.documentElement.lang || 'ru').replace('_','-');
-  const language = lang === 'ru' ? 'ru-RU' : lang;
+  const language = ttText.catalogLanguage || (lang === 'ru' ? 'ru-RU' : lang);
   async function get(path,params = {}) {
     if (closed) return null;
     const owner = new AbortController();
@@ -76,7 +76,7 @@ window.touchShelf = function touchShelf(page) {
         frame.append(image);
       }
       button.append(frame,make('span','tt-name',card.title),
-        make('span','tt-year',[card.year,card.kind==='movie'?'Фильм':'Сериал'].filter(Boolean).join(' · ')));
+        make('span','tt-year',[card.year,card.kind==='movie'?ttText.pick_movie:ttText.pick_series].filter(Boolean).join(' · ')));
       button.onclick = () => {
         if (closed) return;
         window.touchPick(false);
@@ -101,12 +101,12 @@ window.touchShelf = function touchShelf(page) {
       }
       if (seed) {
         const extras = await get('catalog/titles/'+encodeURIComponent(seed.id)+'/extras',{language});
-        const label = seed.title ? 'Похоже на «'+seed.title+'»' : 'Похожее на просмотренное';
+        const label = seed.title ? ttText.web_like.replace('%1$s', () => seed.title) : ttText.web_like_recent;
         if (extras && render(extras.similar,label,seed.id)) return;
       }
     }
     const picks = await get('catalog/trending',{language});
-    if (picks && render(picks.items,'Сейчас популярно')) return;
+    if (picks && render(picks.items,ttText.pick_popular)) return;
     if (!closed) host.remove();
   }
   populate().catch(()=>host.remove());

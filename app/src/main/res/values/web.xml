@@ -1,0 +1,15 @@
+<resources>
+  <string name="web_sections">Sections</string>
+  <string name="web_title">Open details</string>
+  <string name="web_trailer">Trailer</string>
+  <string name="web_watch_trailer">Watch trailer</string>
+  <string name="web_play">Play</string>
+  <string name="web_pause">Pause</string>
+  <string name="web_forward">Forward 10 seconds</string>
+  <string name="web_backward">Back 10 seconds</string>
+  <string name="web_collection">Collection</string>
+  <string name="web_like">More like %1$s</string>
+  <string name="web_like_recent">Similar to what you watched</string>
+  <string name="web_sign_in">Connect this device and choose a Torsher profile.</string>
+  <string name="web_open">Open in Torsher</string>
+</resources>
