@@ -64,6 +64,11 @@
   function watch(img) {
     if (!eligible(img)) return;
     img.decoding = 'async';
+    // The title grid can mount an entire collection. Keep nearby images eager via prepare().
+    if (observer && !img.hasAttribute('loading') && img.closest(
+        '.title [data-block="similar"], .title [data-block="franchise"]')) {
+      img.loading = 'lazy';
+    }
     const deferred = state.get(img);
     if (deferred && deferred.deferred && deferred.url === img.src) {
       deferred.deferred = false;

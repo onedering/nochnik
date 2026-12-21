@@ -6,8 +6,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -59,7 +57,7 @@ internal suspend fun optionalData(load: suspend () -> JSONObject): JSONObject? =
 internal data class DiscoveryPick(val card: JSONObject, val info: JSONObject?)
 
 internal suspend fun NativeCatalog.randomPick(
-    params: Map<String, String>, previous: String
+    params: Map<String, String>, previous: String, recent: Set<String> = emptySet()
 ): DiscoveryPick? {
     suspend fun page(n: Int) = get("/api/catalog/discover", params + mapOf(
         "sort" to "popularity", "page" to n.toString()
@@ -67,9 +65,14 @@ internal suspend fun NativeCatalog.randomPick(
     val first = page(1)
     val number = if (previous.isEmpty()) 1 else (1..first.optInt("totalPages", 1).coerceIn(1, 20)).random()
     val batch = if (number > 1) optionalData { page(number) }.choices() else emptyList()
-    val candidates = batch.ifEmpty { first.choices() }
-    val choice = candidates.filterNot { it.optString("id") == previous }.randomOrNull()
-        ?: candidates.randomOrNull() ?: return null
+    val firstPage = first.choices()
+    fun List<JSONObject>.fresh() = filterNot {
+        val id = it.getString("id")
+        id == previous || id in recent
+    }.randomOrNull()
+    val choice = batch.fresh() ?: firstPage.fresh()
+        ?: (batch + firstPage).filterNot { it.getString("id") == previous }.randomOrNull()
+        ?: firstPage.randomOrNull() ?: return null
     return DiscoveryPick(choice, null)
 }
 
@@ -143,10 +146,15 @@ fun NativeDiscover(api: NativeCatalog, open: (String) -> Unit, fallback: () -> U
     var shelfFailed by remember(viewer, retry) { mutableStateOf(false) }
     var genres by remember(viewer, type, retry) { mutableStateOf<List<Pair<String, String>>?>(null) }
     var genreFailed by remember(viewer, type, retry) { mutableStateOf(false) }
-    var lastId by remember(viewer) { mutableStateOf("") }
-    var result by remember(viewer) { mutableStateOf<DiscoveryPick?>(null) }
-    var message by remember(viewer, round) { mutableStateOf("") }
-    var loading by remember(viewer, round) { mutableStateOf(true) }
+    val filters = remember(viewer, type, genre, decade, rating) {
+        mapOf("language" to viewer?.language.orEmpty(), "type" to type,
+            "genre" to genre, "decade" to decade, "rating" to rating).filterValues { it.isNotBlank() }
+    }
+    var history by remember(api, viewer, filters) { mutableStateOf(emptyList<DiscoveryPick>()) }
+    val result = history.lastOrNull()
+    var returning by remember(viewer, filters) { mutableStateOf(false) }
+    var message by remember(viewer, filters, round) { mutableStateOf("") }
+    var loading by remember(viewer, filters, round) { mutableStateOf(true) }
     val user = viewer.takeUnless { blocked }
     LaunchedEffect(api, retry) {
         try {
@@ -183,22 +191,23 @@ fun NativeDiscover(api: NativeCatalog, open: (String) -> Unit, fallback: () -> U
             else genreFailed = true
         }
     }
-    LaunchedEffect(api, user, round) {
+    LaunchedEffect(api, user, round, filters) {
         if (user == null) return@LaunchedEffect
         try {
-            val filters = mapOf("language" to user.language, "type" to type,
-                "genre" to genre, "decade" to decade, "rating" to rating).filterValues { it.isNotBlank() }
-            val pick = api.randomPick(filters, lastId)
+            val lastId = result?.card?.getString("id").orEmpty()
+            val pick = api.randomPick(filters, lastId, history.mapTo(mutableSetOf()) { it.card.getString("id") })
             if (pick == null) {
-                result = null
                 message = "Ничего не нашлось. Попробуй изменить фильтры."
-            }
-            else {
-                lastId = pick.card.getString("id")
-                result = pick
+            } else if (pick.card.getString("id") == lastId) {
+                message = "Других вариантов пока нет."
+            } else {
+                returning = false
+                history = history.takeLast(9) + pick
                 loading = false
-                val details = optionalData { api.title(lastId, user) }
-                if (details != null) result = pick.copy(info = details)
+                val details = optionalData { api.title(pick.card.getString("id"), user) }
+                if (details != null && history.lastOrNull() === pick) {
+                    history = history.dropLast(1) + pick.copy(info = details)
+                }
             }
         } catch (e: CancellationException) {
             throw e
@@ -210,6 +219,12 @@ fun NativeDiscover(api: NativeCatalog, open: (String) -> Unit, fallback: () -> U
         }
     }
 
+    val ready = user != null && !loading && (genre.isBlank() || genres != null)
+    fun next() {
+        if (!ready || loading) return
+        loading = true
+        round++
+    }
     val controls: @Composable (Modifier) -> Unit = { modifier ->
         Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -238,11 +253,11 @@ fun NativeDiscover(api: NativeCatalog, open: (String) -> Unit, fallback: () -> U
                 Label("Открыть в витрине", 16, color = Gold, bold = true,
                     modifier = Modifier.clickable(role = Role.Button, onClick = fallback).padding(vertical = 14.dp))
             }
-            val ready = blocked || (user != null && !loading && (genre.isBlank() || genres != null))
+            val buttonEnabled = blocked || ready
             Box(Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(26.dp))
-                .background(if (ready) Palette.accentFill else Palette.glass)
-                .clickable(enabled = ready, role = Role.Button) {
-                    if (blocked) { round++; retry++ } else round++
+                .background(if (buttonEnabled) Palette.accentFill else Palette.glass)
+                .clickable(enabled = buttonEnabled, role = Role.Button) {
+                    if (blocked) { round++; retry++ } else next()
                 }.padding(12.dp), contentAlignment = Alignment.Center) {
                 val text = when {
                     blocked -> "Повторить"
@@ -250,7 +265,7 @@ fun NativeDiscover(api: NativeCatalog, open: (String) -> Unit, fallback: () -> U
                     result != null -> "Подобрать ещё"
                     else -> "Подобрать случайно"
                 }
-                Label(text, 16, color = if (ready) Palette.accentInk else Palette.muted, bold = true)
+                Label(text, 16, color = if (buttonEnabled) Palette.accentInk else Palette.muted, bold = true)
             }
         }
     }
@@ -258,9 +273,22 @@ fun NativeDiscover(api: NativeCatalog, open: (String) -> Unit, fallback: () -> U
         Box(modifier.clip(RoundedCornerShape(20.dp)).background(Palette.surface),
             contentAlignment = Alignment.Center) {
             val current = result
-            if (current != null && !blocked && message.isEmpty()) {
-                Box(Modifier.fillMaxSize().enterContent(current.card.optString("id"))) {
-                    PickResult(api, current, open)
+            if (current != null && !blocked) {
+                PickCarousel(current, ready, history.size > 1, returning, ::next, previous = {
+                    if (!loading && history.size > 1) {
+                        returning = true
+                        history = history.dropLast(1)
+                        message = ""
+                    }
+                }) { card ->
+                    PickResult(api, card) { id ->
+                        if (history.lastOrNull()?.card?.getString("id") == id) open(id)
+                    }
+                }
+                if (message.isNotBlank()) {
+                    Label(message, 14, color = Color.White, modifier = Modifier.align(Alignment.TopStart)
+                        .padding(12.dp).background(Color.Black.copy(alpha = .8f), RoundedCornerShape(12.dp))
+                        .padding(10.dp))
                 }
             } else {
                 Label(when {
@@ -271,44 +299,42 @@ fun NativeDiscover(api: NativeCatalog, open: (String) -> Unit, fallback: () -> U
             }
         }
     }
-    LazyColumn(Modifier.fillMaxSize().background(Palette.bg), horizontalAlignment = Alignment.CenterHorizontally,
-        contentPadding = PaddingValues(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        item("selection") {
-            BoxWithConstraints(Modifier.widthIn(max = 1100.dp).fillMaxWidth().fillParentMaxHeight()
-                .padding(horizontal = ScreenInset)) {
-                if (maxWidth >= 620.dp && maxWidth > maxHeight) {
-                    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(ScreenInset)) {
-                        controls(Modifier.weight(0.9f).verticalScroll(rememberScrollState()))
-                        recommendation(Modifier.weight(1.1f).fillMaxHeight())
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val gridWidth = maxWidth
+        LazyColumn(Modifier.fillMaxSize().background(Palette.bg), horizontalAlignment = Alignment.CenterHorizontally,
+            contentPadding = PaddingValues(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            item("selection") {
+                BoxWithConstraints(Modifier.widthIn(max = 1100.dp).fillMaxWidth().fillParentMaxHeight()
+                    .padding(horizontal = ScreenInset)) card@{
+                    if (maxWidth >= 620.dp && maxWidth > maxHeight) {
+                        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(ScreenInset)) {
+                            controls(Modifier.weight(0.9f).verticalScroll(rememberScrollState()))
+                            recommendation(Modifier.weight(1.1f).fillMaxHeight())
+                        }
+                    } else {
+                        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            controls(Modifier.fillMaxWidth().heightIn(max = this@card.maxHeight * .64f)
+                                .verticalScroll(rememberScrollState()))
+                            recommendation(Modifier.weight(1f).fillMaxWidth())
+                        }
                     }
-                } else {
-                    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        controls(Modifier.fillMaxWidth().heightIn(max = this@BoxWithConstraints.maxHeight * .64f)
-                            .verticalScroll(rememberScrollState()))
-                        recommendation(Modifier.weight(1f).fillMaxWidth())
+                }
+            }
+            if (!blocked) for (picks in shelves) {
+                if (picks.items.isEmpty()) continue
+                item("label:" + picks.label) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = ScreenInset)) {
+                        Label(picks.label, 20, bold = true, modifier = Modifier.semantics { heading() })
+                        if (picks.context.isNotEmpty()) Label(picks.context, 13, color = discoverMuted)
                     }
                 }
+                posterRows(gridWidth, picks.label, picks.items, api, open)
             }
-        }
-        if (!blocked) for (picks in shelves) {
-            if (picks.items.isEmpty()) continue
-            item("label:" + picks.label) {
-                Column(Modifier.fillMaxWidth().padding(horizontal = ScreenInset)) {
-                    Label(picks.label, 20, bold = true, modifier = Modifier.semantics { heading() })
-                    if (picks.context.isNotEmpty()) Label(picks.context, 13, color = discoverMuted)
+            if (shelfFailed && !blocked) {
+                item {
+                    Label("Загрузить подборку ещё раз", 15, color = Gold, modifier = Modifier
+                        .clickable(role = Role.Button) { retry++ }.padding(14.dp))
                 }
-            }
-            item("cards:" + picks.label) {
-                LazyRow(Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = ScreenInset),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(picks.items, key = { it.getString("id") }) { Poster(api, it, open) }
-                }
-            }
-        }
-        if (shelfFailed && !blocked) {
-            item {
-                Label("Загрузить подборку ещё раз", 15, color = Gold, modifier = Modifier
-                    .clickable(role = Role.Button) { retry++ }.padding(14.dp))
             }
         }
     }

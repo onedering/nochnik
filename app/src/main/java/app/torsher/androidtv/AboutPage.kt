@@ -14,6 +14,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.ComponentActivity
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.res.ResourcesCompat
 import androidx.lifecycle.lifecycleScope
@@ -156,6 +157,9 @@ class AboutPage @JvmOverloads constructor(activity: android.content.Context, clo
             setPadding(0, dp(28), 0, dp(4))
         })
         page.addView(label("Неофициальный клиент для Android на основе Torsher для Android TV.", 15f, muted))
+        if (activity is ComponentActivity) {
+            page.addView(button("Конфиденциальность") { activity.showPrivacyNotice() })
+        }
         page.addView(button("Автор адаптации · onedering  ↗") { open("https://github.com/onedering") })
         page.addView(button("Исходный код · Torsher Touch  ↗") { open(PROJECT) })
         page.addView(button("Оригинальный проект · Torsher  ↗") { open("https://github.com/torsher-app/torsher") })

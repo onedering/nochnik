@@ -1,11 +1,19 @@
 package app.torsher.androidtv
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.test.swipeUp
 import java.util.concurrent.atomic.AtomicInteger
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -20,24 +28,41 @@ import org.robolectric.annotation.Config
 class DiscoverUiTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     private val calls = AtomicInteger()
+    private val details = AtomicInteger()
+    private var opened = ""
 
-    private fun exercise() {
+    private fun show(oneResult: Boolean = false) {
         val api = NativeCatalog("https://media.example", jsonLoader = { url ->
             when (url.path) {
                 "/api/profiles" -> JSONObject("""{"selected":true,"currentId":"one","items":[{"id":"one","language":"ru-RU"}]}""")
                 "/api/catalog/discover" -> {
-                    val id = calls.incrementAndGet()
+                    val request = calls.incrementAndGet()
+                    val id = if (oneResult) 1 else request
                     JSONObject("""{"items":[{"id":"m$id","kind":"movie","title":"Choice $id"}],"totalPages":1}""")
+                }
+                "/api/catalog/trending" -> {
+                    val cards = (1..6).joinToString(",") {
+                        """{"id":"t$it","title":"Trend $it","kind":"movie","year":${2000 + it}}"""
+                    }
+                    JSONObject("""{"items":[$cards]}""")
+                }
+                "/api/catalog/titles/m1", "/api/catalog/titles/m2" -> {
+                    details.incrementAndGet()
+                    JSONObject("""{"overview":"About ${url.path.substringAfterLast('/')}"}""")
                 }
                 else -> JSONObject("""{"items":[],"total":0}""")
             }
         })
-        var opened = ""
         compose.setContent { NativeDiscover(api, { opened = it }, {}) }
-        fun awaitCard(name: String) {
-            compose.waitUntil(5000) { compose.onAllNodesWithText(name).fetchSemanticsNodes().isNotEmpty() }
-            compose.onNodeWithText(name).assertIsDisplayed()
-        }
+    }
+
+    private fun awaitCard(name: String) {
+        compose.waitUntil(5000) { compose.onAllNodesWithText(name).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText(name).assertIsDisplayed()
+    }
+
+    private fun exercise() {
+        show()
         awaitCard("Choice 1")
         compose.onNodeWithText("Подобрать ещё").assertIsDisplayed().performClick()
         awaitCard("Choice 2")
@@ -49,4 +74,74 @@ class DiscoverUiTest {
     @Test fun phoneAutoPicksAndRepeats() = exercise()
     @Config(qualifiers = "ru-w1280dp-h740dp-land")
     @Test fun tabletAutoPicksAndRepeats() = exercise()
+
+    @Test fun swipeRightPicksAnotherAndSwipeLeftRestoresDetailsWithoutRefetching() {
+        show()
+        awaitCard("About m1")
+        val pick = compose.onNodeWithTag("discovery-pick")
+        pick.performTouchInput { swipeRight() }
+        awaitCard("About m2")
+        compose.onNodeWithText("Choice 2").assertIsDisplayed()
+        assertEquals("", opened)
+
+        pick.performTouchInput { swipeLeft() }
+        awaitCard("About m1")
+        compose.onNodeWithText("Choice 1").assertIsDisplayed()
+        assertEquals("", opened)
+        assertEquals(2, calls.get())
+        assertEquals(2, details.get())
+
+        pick.performTouchInput { click() }
+        compose.runOnIdle { assertEquals("m1", opened) }
+    }
+
+    @Test fun phoneShowsThreeTrendingCardsPerRowAfterVerticalSwipe() {
+        show()
+        awaitCard("Choice 1")
+        val list = compose.onNode(hasScrollToIndexAction())
+        compose.waitUntil(5_000) {
+            list.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].maxValue() > 0f
+        }
+        list.performTouchInput { swipeUp() }
+        awaitCard("2004")
+        val tiles = (2001..2004).map {
+            compose.onNodeWithText(it.toString()).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        }
+        val (first, second, third, fourth) = tiles
+        assertTrue(first.right <= second.left && second.right <= third.left)
+        assertEquals(first.top, second.top, 1f)
+        assertEquals(first.top, third.top, 1f)
+        assertEquals(first.left, fourth.left, 1f)
+        assertTrue(fourth.top >= first.bottom)
+        compose.onNodeWithText("2004").performTouchInput { click() }
+        compose.runOnIdle { assertEquals("t4", opened) }
+    }
+
+    @Test fun singleResultStaysReadableAndDoesNotRefetchDetails() {
+        show(oneResult = true)
+        awaitCard("About m1")
+        val pick = compose.onNodeWithTag("discovery-pick")
+        pick.performTouchInput { swipeLeft() }
+        compose.runOnIdle { assertEquals(1, calls.get()) }
+        pick.performTouchInput { swipeRight() }
+        awaitCard("Других вариантов пока нет.")
+        compose.onNodeWithText("About m1").assertIsDisplayed()
+        pick.performTouchInput { click() }
+        compose.runOnIdle {
+            assertEquals(2, calls.get())
+            assertEquals(1, details.get())
+            assertEquals("m1", opened)
+        }
+    }
+
+    @Test fun changingFormatClearsHistory() {
+        show()
+        awaitCard("About m1")
+        compose.onNodeWithText("Фильмы").performClick()
+        compose.onNodeWithText("Сериалы").performClick()
+        awaitCard("About m2")
+        compose.onNodeWithTag("discovery-pick").performTouchInput { swipeLeft() }
+        compose.onNodeWithText("About m2").assertIsDisplayed()
+        assertEquals(2, calls.get())
+    }
 }

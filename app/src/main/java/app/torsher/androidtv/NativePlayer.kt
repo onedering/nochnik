@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.util.Log
 import android.view.Gravity
 import android.view.SurfaceView
 import android.view.View
@@ -41,6 +42,8 @@ class NativePlayer(
     private val onActiveChanged: (Boolean) -> Unit,
 ) {
     private var player: ExoPlayer? = null
+    private var metrics: PlaybackMetrics? = null
+    internal val firstFrameMs: Long? get() = metrics?.firstFrameMs
     private val listener = Listener()
     private val state = PlayerState()
     private val ticker = Handler(Looper.getMainLooper())
@@ -76,6 +79,9 @@ class NativePlayer(
     private fun load(command: PlayerCommand.Load) {
         val wasActive = player != null
         disposePlayer()
+        if (BuildConfig.DEBUG || Log.isLoggable(PlaybackMetrics.TAG, Log.DEBUG)) {
+            metrics = PlaybackMetrics(command.hls)
+        }
         metadataSent = false
         pendingSeek = null
         queuedSeek = null
@@ -93,6 +99,7 @@ class NativePlayer(
         exo.setVideoFrameMetadataListener { timestampUs, _, _, _ ->
             current.frame.set(NativeFrame(timestampUs / 1000, clock?.offsetSeconds()))
         }
+        metrics?.let(exo::addListener)
         exo.addListener(listener)
         if (!wasActive) onActiveChanged(true)
         ticker.post(tick)
@@ -117,7 +124,10 @@ class NativePlayer(
             publish()
             return
         }
-        if (exo.playbackState == Player.STATE_ENDED) exo.seekTo(0)
+        if (exo.playbackState == Player.STATE_ENDED) {
+            metrics?.seek()
+            exo.seekTo(0)
+        }
         if (!exo.playWhenReady) {
             exo.playWhenReady = true
             state.paused = false
@@ -151,6 +161,7 @@ class NativePlayer(
             startedAtMs = SystemClock.elapsedRealtime(),
         )
         pendingSeek = request
+        metrics?.seek()
         state.seeking = true
         state.seekId = request.id
         state.ended = false
@@ -201,13 +212,18 @@ class NativePlayer(
         // release() can still notify listeners, including a decoder release timeout.
         // After stop or source replacement no such event belongs to the active stream.
         exo.removeListener(listener)
+        metrics?.let {
+            exo.removeListener(it)
+            it.finish()
+        }
+        metrics = null
         player = null
         ticker.removeCallbacks(tick)
         surface.keepScreenOn = false
         val started = SystemClock.elapsedRealtime()
         exo.release()
         val elapsed = SystemClock.elapsedRealtime() - started
-        if (elapsed >= 500) android.util.Log.w("TouchPlayback", "Slow decoder release: $elapsed ms")
+        if (elapsed >= 500) Log.w(PlaybackMetrics.TAG, "Slow decoder release: $elapsed ms")
     }
 
     /**
@@ -312,6 +328,7 @@ class NativePlayer(
                         !exo.currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO) && state.error == null
                     ) {
                         val code = PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED
+                        metrics?.finish(error = true)
                         state.error = PlayerErrorState(mediaErrorCode(code), PlaybackException.getErrorCodeName(code))
                         state.events += "error"
                         exo.playWhenReady = false

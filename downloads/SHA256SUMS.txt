@@ -6,3 +6,5 @@ faad4536368eb0669d065eece7bd0b95f5ef28e57834b55eb51cf641f22207c7  Torsher-Touch-
 c0fb0a69815ea78e1efbf39090c59ee422bca8901c20784b5ba978dfde9801a7  Torsher-Touch-1.11.0-preview6.apk
 089b2e368622ec2af13ab798ba3edb5ba97d5e6812e95eb61cba7e9bb50c56ab  Torsher-Touch-1.11.0-preview8.apk
 a1574c0db3e8d0fe8bea904160f98c3a55cf22a350e6e6cdc4a034f59724ba04  Torsher-Touch-TV-1.11.0-preview8.apk
+86abbe0d1a55ef07819788626c4ab992ad58a2d61a19286b8038257ad5b00a1b  Torsher-Touch-1.11.0-preview9.apk
+adc05b23d6f5af4eeb470b3930232caa009c06861bf6cb0263edfca055621b1f  Torsher-Touch-TV-1.11.0-preview9.apk

@@ -19,6 +19,8 @@ import android.widget.TextView
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.toColorInt
+import androidx.core.view.ViewCompat
+import androidx.core.view.doOnNextLayout
 import androidx.core.view.isVisible
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -301,15 +303,33 @@ class ProfilePage @JvmOverloads constructor(
         colors.forEach { it() }
     }
 
+    private fun section() = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(20), dp(24), dp(20), dp(28))
+    }
+
+    private val profile = section()
+    private val settings = section()
+    private var profileScroll = 0
+
+    private fun showSection(section: LinearLayout, title: Int, scroll: Int) {
+        removeAllViews()
+        addView(section, MATCH_PARENT, WRAP_CONTENT)
+        ViewCompat.setAccessibilityPaneTitle(this, context.getString(title))
+        doOnNextLayout { if (section.parent === this) scrollTo(0, scroll) }
+    }
+
+    fun closeSettings(): Boolean {
+        if (settings.parent !== this) return false
+        showSection(profile, R.string.nav_profile, profileScroll)
+        return true
+    }
+
     init {
         isVerticalScrollBarEnabled = false
         isFillViewport = true
-        val page = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(24), dp(20), dp(28))
-        }
-        addView(page, MATCH_PARENT, WRAP_CONTENT)
-        page.addView(label(R.string.app_name, 20f).apply {
+        addView(profile, MATCH_PARENT, WRAP_CONTENT)
+        profile.addView(label(R.string.app_name, 20f).apply {
             typeface = Typeface.create(onest, Typeface.BOLD)
             setCompoundDrawablesWithIntrinsicBounds(R.drawable.brand_mark, 0, 0, 0)
             compoundDrawablePadding = dp(10)
@@ -327,20 +347,18 @@ class ProfilePage @JvmOverloads constructor(
             isFocusable = true
         }.themed { background = rounded(Palette.surface.toArgb(), 24) }, WRAP_CONTENT, dp(48))
         head.addView(guestBadge, WRAP_CONTENT, dp(48))
-        page.addView(head, MATCH_PARENT, WRAP_CONTENT)
+        profile.addView(head, MATCH_PARENT, WRAP_CONTENT)
         name.setPadding(0, dp(12), 0, dp(3))
-        page.addView(name)
-        page.addView(metrics)
+        profile.addView(name)
+        profile.addView(metrics)
         bind("{}")
-        fun heading(title: Int) {
-            page.addView(label(title, 17f, TouchColors::accent).apply {
+        fun LinearLayout.heading(title: Int) {
+            addView(label(title, 17f, TouchColors::accent).apply {
                 typeface = Typeface.create(onest, Typeface.BOLD)
                 setPadding(0, dp(if (title == R.string.touch_theme) 8 else 22), 0, dp(10))
             })
         }
-        heading(R.string.touch_theme)
-        page.addView(themeSelector(), MATCH_PARENT, WRAP_CONTENT)
-        fun group(title: Int, vararg actions: TouchAction) {
+        fun LinearLayout.group(title: Int, vararg actions: TouchAction) {
             heading(title)
             val rows = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
                 .themed { background = rounded(Palette.surface.toArgb(), 18) }
@@ -376,7 +394,7 @@ class ProfilePage @JvmOverloads constructor(
                             TouchAction.Series -> R.drawable.nav_series
                             TouchAction.Catalog -> R.drawable.nav_catalog
                             TouchAction.Videos -> R.drawable.nav_videos
-                            TouchAction.Settings -> R.drawable.nav_settings
+                            TouchAction.Settings, TouchAction.ServerSettings -> R.drawable.nav_settings
                             TouchAction.Panel -> R.drawable.nav_panel
                             TouchAction.Stock -> R.drawable.nav_home
                             TouchAction.Trailers -> R.drawable.nav_player
@@ -394,28 +412,48 @@ class ProfilePage @JvmOverloads constructor(
                     addView(titleView, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
                     addView(chevron(TouchColors::muted))
                     pressFeedback()
-                    setOnClickListener { if (isVisible) select(action) }
+                    setOnClickListener {
+                        if (!isVisible) return@setOnClickListener
+                        if (action == TouchAction.Settings) {
+                            profileScroll = this@ProfilePage.scrollY
+                            showSection(settings, R.string.nav_settings, 0)
+                        } else select(action)
+                    }
                 }
                 when (action) {
-                    TouchAction.Panel, TouchAction.Settings, TouchAction.ImportRatings -> ownerControls.add(row)
+                    TouchAction.Panel, TouchAction.ServerSettings, TouchAction.ImportRatings -> ownerControls.add(row)
                     TouchAction.GuestDevices -> guestControls.add(row)
                     else -> Unit
                 }
                 rows.addView(row, MATCH_PARENT, WRAP_CONTENT)
             }
-            page.addView(rows, MATCH_PARENT, WRAP_CONTENT)
+            addView(rows, MATCH_PARENT, WRAP_CONTENT)
         }
-        group(R.string.nav_media, TouchAction.Mine, TouchAction.Library, TouchAction.Movies,
+        profile.group(R.string.nav_media, TouchAction.Mine, TouchAction.Library, TouchAction.Movies,
             TouchAction.Series, TouchAction.Catalog, TouchAction.Videos)
-        group(R.string.nav_manage, TouchAction.Settings, TouchAction.Panel, TouchAction.GuestDevices,
-            TouchAction.Stock, TouchAction.Trailers, TouchAction.ImportRatings)
-        group(R.string.touch_servers, TouchAction.Server)
-        page.addView(label(R.string.touch_about, 15f, TouchColors::muted).apply {
+        profile.group(R.string.nav_manage, TouchAction.Settings, TouchAction.Panel, TouchAction.GuestDevices)
+        profile.group(R.string.touch_servers, TouchAction.Server)
+        profile.addView(label(R.string.touch_about, 15f, TouchColors::muted).apply {
             gravity = Gravity.CENTER
             isFocusable = true
             pressFeedback()
             setOnClickListener { select(TouchAction.About) }
         }, MATCH_PARENT, dp(64))
+        settings.addView(label(R.string.nav_profile, 16f, TouchColors::accent).apply {
+            text = context.getString(R.string.touch_back_label, text)
+            minimumHeight = dp(48)
+            isFocusable = true
+            pressFeedback()
+            setOnClickListener { closeSettings() }
+        }, WRAP_CONTENT, WRAP_CONTENT)
+        settings.addView(label(R.string.nav_settings, 26f).apply {
+            typeface = Typeface.create(onest, Typeface.BOLD)
+            setPadding(0, dp(8), 0, dp(12))
+        })
+        settings.heading(R.string.touch_theme)
+        settings.addView(themeSelector(), MATCH_PARENT, WRAP_CONTENT)
+        settings.group(R.string.nav_manage, TouchAction.Stock, TouchAction.Trailers,
+            TouchAction.ImportRatings, TouchAction.ServerSettings)
         guestMode = false
         applyColors()
     }

@@ -23,6 +23,7 @@
   <string name="nav_series">Сериалы</string>
   <string name="nav_catalog">Каталог</string>
   <string name="nav_settings">Настройки</string>
+  <string name="server_settings">Настройки сервера</string>
   <string name="nav_profiles">Профили</string>
   <string name="nav_library">Библиотека</string>
   <string name="nav_videos">Домашние видео</string>

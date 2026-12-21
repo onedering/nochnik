@@ -23,7 +23,6 @@ import org.json.JSONObject
  * как у обёртки webOS. Мост виден только страницам этого origin — iframe
  * трейлеров и чужие страницы его не получают.
  */
-@SuppressLint("SetJavaScriptEnabled")
 class Showcase(
     context: ComponentActivity,
     private val base: String,
@@ -71,10 +70,7 @@ class Showcase(
         // DevTools через chrome://inspect — только в отладочной сборке
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
         view.settings.apply {
-            javaScriptEnabled = true
-            allowFileAccess = false
-            allowContentAccess = false
-            domStorageEnabled = true
+            configureServerPage()
             cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
             // Compose will render Home. Its hidden TV counterpart must not queue the
             // same posters ahead of the router's profile check on slow connections.
@@ -191,7 +187,7 @@ class Showcase(
         view.destroy()
     }
 
-    private fun isServerPage(url: Uri) = runCatching { originOf(url.toString()) == origin }.getOrDefault(false)
+    private fun isServerPage(url: Uri) = serverPage(base, url.toString()) != null
 
     private inner class Client : WebViewClient() {
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {

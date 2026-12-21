@@ -12,8 +12,15 @@ fun versionCodeOf(version: String): Int {
     return major * 1_000_000 + minor * 1_000 + patch
 }
 
-// Подпись релиза — из окружения CI; без него релиз собирается неподписанным
-val releaseKeystore = System.getenv("ANDROID_KEYSTORE_PATH")
+// Production keys stay outside the checkout. Without credentials release artifacts stay unsigned.
+val releaseKeystore = providers.environmentVariable("ANDROID_KEYSTORE_PATH").orNull
+val releaseStorePassword = providers.environmentVariable("ANDROID_KEYSTORE_PASSWORD").orNull
+val releaseAlias = providers.environmentVariable("ANDROID_KEY_ALIAS").orNull
+val releaseKeyPassword = providers.environmentVariable("ANDROID_KEY_PASSWORD").orNull
+val signingInputs = listOf(releaseKeystore, releaseStorePassword, releaseAlias, releaseKeyPassword)
+require(signingInputs.all { it == null } || signingInputs.all { !it.isNullOrBlank() }) {
+    "Set all four Android signing variables or omit them for unsigned release builds."
+}
 
 android {
     namespace = "app.torsher.androidtv"
@@ -29,16 +36,16 @@ android {
         // 37 требует запрашивать доступ к локальной сети (ACCESS_LOCAL_NETWORK)
         targetSdk = 36
         versionName = productVersion
-        versionCode = versionCodeOf(productVersion) * 100 + 8
+        versionCode = versionCodeOf(productVersion) * 100 + 9
     }
 
     signingConfigs {
         if (releaseKeystore != null) {
             create("release") {
                 storeFile = file(releaseKeystore)
-                storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
-                keyAlias = System.getenv("ANDROID_KEY_ALIAS")
-                keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+                storePassword = releaseStorePassword
+                keyAlias = releaseAlias
+                keyPassword = releaseKeyPassword
             }
         }
     }
@@ -88,6 +95,25 @@ android {
         disable += setOf("AndroidGradlePluginVersion", "GradleDependency", "NewerVersionAvailable")
         warningsAsErrors = true
     }
+}
+
+// Bundle only the reviewed text, never the project directory or a remote page.
+abstract class BundleNotice : DefaultTask() {
+    @get:InputFile @get:PathSensitive(PathSensitivity.NONE)
+    abstract val notice: RegularFileProperty
+    @get:OutputDirectory abstract val assets: DirectoryProperty
+
+    @TaskAction fun bundle() {
+        notice.get().asFile.copyTo(assets.file("privacy.md").get().asFile, overwrite = true)
+    }
+}
+
+val noticeFile = rootProject.layout.projectDirectory.file("PRIVACY.md")
+androidComponents.onVariants { variant ->
+    val bundle = tasks.register<BundleNotice>("bundle${variant.name.replaceFirstChar { it.uppercase() }}Notice") {
+        notice.set(noticeFile)
+    }
+    variant.sources.assets?.addGeneratedSourceDirectory(bundle, BundleNotice::assets)
 }
 
 // Список библиотек APK с их лицензиями генерируется в assets/licenses/artifacts.json, а тексты

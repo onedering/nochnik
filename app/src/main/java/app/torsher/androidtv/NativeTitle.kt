@@ -172,16 +172,6 @@ private fun TitleFacts(facts: List<Pair<String, String>>, columns: Int) {
     }
 }
 
-@Composable
-private fun TitleShelf(api: NativeCatalog, heading: String, cards: List<JSONObject>, open: (String) -> Unit) {
-    Column {
-        Label(heading, 20, bold = true, modifier = Modifier.padding(start = 18.dp, bottom = 12.dp))
-        LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(cards) { card -> Poster(api, card, open) }
-        }
-    }
-}
-
 /** Fallback for a showcase that is still reconnecting. */
 @Composable
 fun NativeTitle(
@@ -264,7 +254,10 @@ fun NativeTitle(
                 val similar = extra?.parts("similar").orEmpty().filter {
                     it.detail("id").isNotBlank() && it.detail("id") != id
                 }
-                if (similar.isNotEmpty()) item { TitleShelf(api, "Похожие", similar, open) }
+                if (similar.isNotEmpty()) {
+                    item { Label("Похожие", 20, bold = true, modifier = Modifier.padding(start = ScreenInset)) }
+                    posterRows(maxWidth, "similar", similar.distinctBy { it.detail("id") }, api, open)
+                }
             }
         }
     }

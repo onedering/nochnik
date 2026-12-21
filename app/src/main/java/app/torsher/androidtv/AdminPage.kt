@@ -2,7 +2,6 @@ package app.torsher.androidtv
 
 import androidx.core.view.isVisible
 
-import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.res.ColorStateList
 import android.net.Uri
@@ -27,13 +26,11 @@ import java.util.UUID
 
 /** The unmodified server UI is also a fallback if a Torsher update changes its API or selectors. */
 internal fun allowsStockUrl(base: String, target: String): Boolean = runCatching {
-    val url = java.net.URI(target).normalize()
-    url.rawUserInfo == null && originOf(target) == originOf(base) &&
-        url.rawPath.trimEnd('/') == java.net.URI(base).rawPath.trimEnd('/')
+    val url = serverPage(base, target) ?: return false
+    url.rawPath.trimEnd('/') == java.net.URI(base).rawPath.trimEnd('/')
 }.getOrDefault(false)
 
 /** Both pages are isolated from the native player bridge. */
-@SuppressLint("SetJavaScriptEnabled")
 class AdminPage @JvmOverloads constructor(
     context: android.content.Context,
     private val stock: Boolean = false,
@@ -49,14 +46,13 @@ class AdminPage @JvmOverloads constructor(
     private val picker = activity.activityResultRegistry.register(
         "admin-file-" + UUID.randomUUID(), ActivityResultContracts.OpenDocument(),
     ) { uri ->
-        val trusted = !disposed && base != null && allowsPanelUrl(base, web.url.orEmpty())
-        finishFile(uri?.takeIf { trusted && it.scheme == "content" })
+        finishFile(panelFileResult(base, if (disposed) null else web.url, uri))
     }
 
-    private fun finishFile(uri: Uri?) {
+    private fun finishFile(files: Array<Uri>?) {
         val callback = pendingFile
         pendingFile = null
-        callback?.onReceiveValue(uri?.let { arrayOf(it) })
+        callback?.onReceiveValue(files)
     }
 
     init {
@@ -71,7 +67,8 @@ class AdminPage @JvmOverloads constructor(
         val onest = androidx.core.content.res.ResourcesCompat.getFont(context, R.font.onest)
         bar.addView(android.widget.TextView(context).apply {
             typeface = onest
-            text = context.getString(R.string.touch_back_label, context.getString(R.string.nav_profile))
+            val destination = if (stock) R.string.nav_settings else R.string.nav_profile
+            text = context.getString(R.string.touch_back_label, context.getString(destination))
             textSize = 16f
             gravity = Gravity.CENTER_VERTICAL
             setTextColor(Palette.accent.toArgb())
@@ -117,12 +114,7 @@ class AdminPage @JvmOverloads constructor(
 
         // Keep panel login separate from the showcase's player bridge.
         web.setBackgroundColor(Palette.bg.toArgb())
-        web.settings.apply {
-            javaScriptEnabled = true
-            domStorageEnabled = true
-            allowFileAccess = false
-            allowContentAccess = false
-        }
+        web.settings.configureServerPage()
         web.webChromeClient = object : WebChromeClient() {
             override fun onProgressChanged(view: WebView, newProgress: Int) {
                 line.progress = newProgress

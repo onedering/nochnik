@@ -45,6 +45,10 @@ class ThemeUiTest {
     private fun ProfilePage.label(text: String) =
         descendants.filterIsInstance<TextView>().single { it.text.toString() == text }
 
+    private fun ProfilePage.openSettings() {
+        assertTrue((label("Настройки").parent as View).performClick())
+    }
+
     private fun checkContrast() {
         fun readable(text: Color, background: Color) {
             assertTrue(ColorUtils.calculateContrast(text.toArgb(), background.toArgb()) >= 4.5)
@@ -70,6 +74,7 @@ class ThemeUiTest {
             page.onThemeChanged = { changes++; nav.update("/profile") }
             page.bind("""{"name":"Ирина"}""")
             page.bindStats("""{"watched":42}""")
+            page.openSettings()
             val dark = page.label("Тёмная") as RadioButton
             val light = page.label("Светлая") as RadioButton
             assertTrue(dark.isChecked)
@@ -90,12 +95,16 @@ class ThemeUiTest {
             assertEquals(Palette.bg.toArgb(), (page.background as ColorDrawable).color)
             assertEquals(Palette.bg.toArgb(), (nav.background as ColorDrawable).color)
             assertEquals(Palette.accent.toArgb(), (nav.getChildAt(4) as TextView).currentTextColor)
+            assertTrue(page.closeSettings())
             assertEquals(Palette.text.toArgb(), page.label("Ирина").currentTextColor)
             assertEquals(Palette.text.toArgb(), page.label("42").currentTextColor)
             checkContrast()
             ServerStore(activity).save("https://example.invalid")
             TouchTheme.restore(activity)
-            assertTrue((ProfilePage(activity).label("Светлая") as RadioButton).isChecked)
+            val restored = ProfilePage(activity)
+            restored.openSettings()
+            assertTrue((restored.label("Светлая") as RadioButton).isChecked)
+            page.openSettings()
             dark.performClick()
             TouchTheme.restore(activity)
             assertEquals(2, changes)
@@ -140,7 +149,7 @@ class ThemeUiTest {
                 page.layout(0, 0, width, width)
             }
             measure()
-            val top = page.label("Тема").top
+            val top = page.label("Медиатека").top
             val watched = page.label("Просмотрено").parent as View
             val watchlist = page.label("Буду смотреть").parent as View
             for (card in listOf(watched, watchlist)) {
@@ -160,7 +169,7 @@ class ThemeUiTest {
             watched.performClick()
             page.bindStats("""{"watched":42,"watchlist":0,"minutes":65}""")
             measure()
-            assertEquals(top, page.label("Тема").top)
+            assertEquals(top, page.label("Медиатека").top)
             assertEquals("Просмотрено · 42", watched.contentDescription.toString())
             assertEquals("Буду смотреть · 0", watchlist.contentDescription.toString())
             assertTrue(page.label("По дневнику · 1 ч 5 мин").isVisible)
@@ -171,6 +180,45 @@ class ThemeUiTest {
             watchlist.performClick()
             assertEquals(listOf(TouchAction.Watched, TouchAction.Mine), actions)
             assertFalse(page.descendants.filterIsInstance<TextView>().any { it.text.contains("1 ч") })
+        }
+    }
+
+    @Test fun settingsOwnTheThemeAndShortcutsAndReturnToTheSameProfile() {
+        compose.runOnIdle {
+            val actions = mutableListOf<TouchAction>()
+            val page = ProfilePage(compose.activity, select = { actions.add(it) })
+            val moved = listOf(TouchAction.Stock, TouchAction.Trailers, TouchAction.ImportRatings,
+                TouchAction.ServerSettings)
+            val settingsOnly = moved.map { page.context.getString(it.label) } + listOf("Тема", "Светлая", "Тёмная")
+            fun measure() {
+                val size = (320 * page.resources.displayMetrics.density).toInt()
+                val exact = View.MeasureSpec.makeMeasureSpec(size, View.MeasureSpec.EXACTLY)
+                page.measure(exact, exact)
+                page.layout(0, 0, size, size)
+            }
+            measure()
+            page.scrollTo(0, 180)
+            val offset = page.scrollY
+            assertTrue(offset > 0)
+            assertFalse(page.descendants.filterIsInstance<TextView>().any { it.text in settingsOnly })
+            page.openSettings()
+            measure()
+            assertEquals(0, page.scrollY)
+            assertTrue(actions.isEmpty())
+            assertTrue(page.label("Тёмная") is RadioButton)
+            for (action in moved) {
+                val label = page.label(page.context.getString(action.label))
+                assertTrue(label.compoundDrawablesRelative[0] != null)
+                (label.parent as View).performClick()
+            }
+            assertEquals(moved, actions)
+            assertEquals("/settings", TouchAction.ServerSettings.path)
+            page.bindStats("""{"watched":17}""")
+            page.label(page.context.getString(R.string.touch_back_label, "Профиль")).performClick()
+            measure()
+            assertEquals(offset, page.scrollY)
+            assertTrue(page.label("17").isVisible)
+            assertFalse(page.closeSettings())
         }
     }
 
@@ -186,12 +234,24 @@ class ThemeUiTest {
             assertTrue(page.descendants.filterIsInstance<TextView>().any { it.isVisible && it.text.toString() == "Гость" })
             assertFalse(page.label("Сменить профиль").isVisible)
             assertFalse(row("Панель управления").isVisible)
-            assertFalse(row("Настройки").isVisible)
+            assertTrue(row("Настройки").isVisible)
             assertTrue(row("Устройства гостя").isVisible)
             row("Устройства гостя").performClick()
             assertEquals(TouchAction.GuestDevices, selected)
             assertEquals(TouchAction.Profile, tabFor("/guest/devices"))
+            page.openSettings()
+            assertTrue(page.label("Светлая").isVisible)
+            assertTrue(row("Витрина сервера").isVisible)
+            assertTrue(row("Трейлеры · TMDB").isVisible)
+            for (title in listOf("Оценки из Кинопоиска", "Настройки сервера")) {
+                assertFalse(row(title).isVisible)
+                row(title).performClick()
+                assertEquals(TouchAction.GuestDevices, selected)
+            }
             page.guestMode = false
+            assertTrue(row("Оценки из Кинопоиска").isVisible)
+            assertTrue(row("Настройки сервера").isVisible)
+            assertTrue(page.closeSettings())
             assertFalse(page.label("Гость").isVisible)
             assertTrue(page.label("Сменить профиль").isVisible)
             assertTrue(row("Панель управления").isVisible)

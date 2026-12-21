@@ -224,15 +224,24 @@ class MainActivity : ComponentActivity() {
         admin = null
         stage?.view?.removeView(page)
         page.dispose()
-        showcase?.view?.visibility = View.VISIBLE
-        nav.update(lastRoute)
+        val profile = profilePage
+        if (profile != null) {
+            profile.visibility = View.VISIBLE
+            nav.update("/profile")
+        } else {
+            showcase?.view?.visibility = View.VISIBLE
+            nav.update(lastRoute)
+        }
     }
 
     private fun showAdmin(opened: Showcase, stock: Boolean = false) {
         val page = AdminPage(this, stock) {
-            if (showcase === opened && admin != null) selectAction(TouchAction.Profile)
+            if (showcase === opened && admin != null) {
+                if (profilePage != null) hideAdmin() else selectAction(TouchAction.Profile)
+            }
         }
         admin = page
+        profilePage?.visibility = View.GONE
         opened.view.visibility = View.GONE
         stage?.view?.addView(page)
         nav.update("/profile")
@@ -314,7 +323,7 @@ class MainActivity : ComponentActivity() {
         val fromProfile = profilePage != null && underProfile
         if (about != null) hideAbout()
         if (admin != null) hideAdmin()
-        if (profilePage != null) hideProfile()
+        if (profilePage != null && action != TouchAction.Stock) hideProfile()
         if (picking) closePicker()
         if (action.path != null || action == TouchAction.Profile || action == TouchAction.Discover) {
             androidx.core.view.WindowCompat.getInsetsController(window, opened.view)
@@ -682,6 +691,7 @@ class MainActivity : ComponentActivity() {
                 about != null -> selectAction(TouchAction.Profile)
                 admin != null -> admin?.back()
                 profilePage != null -> {
+                    if (profilePage?.closeSettings() == true) return
                     hideProfile()
                     if (underProfile && !autoNative) displayNative()
                     underProfile = false

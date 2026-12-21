@@ -1,10 +1,33 @@
 package app.torsher.androidtv
 
+import android.annotation.SuppressLint
+import android.os.Build
 import android.webkit.CookieManager
+import android.webkit.WebSettings
+import java.net.URI
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+
+// Both server UIs require JavaScript and DOM storage. Imports use the system picker.
+@SuppressLint("SetJavaScriptEnabled")
+internal fun WebSettings.configureServerPage() {
+    allowFileAccess = false
+    allowContentAccess = false
+    mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) safeBrowsingEnabled = true
+    javaScriptEnabled = true
+    domStorageEnabled = true
+}
+
+internal fun serverPage(base: String, target: String): URI? = runCatching {
+    val page = URI(target)
+    // Unlike manually entered addresses, WebView destinations must already be absolute.
+    if (page.scheme == null || page.host == null) return null
+    val normalized = normalizeAddress(target) ?: return null
+    page.normalize().takeIf { originOf(normalized) == originOf(base) }
+}.getOrNull()
 
 // CookieManager belongs to the WebView process. Its blocking disk flush must outlive
 // an Activity that is finishing without holding up a transition or the next frame.

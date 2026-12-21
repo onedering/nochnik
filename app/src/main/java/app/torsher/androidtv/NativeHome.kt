@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -36,6 +37,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -103,10 +105,26 @@ fun Poster(api: NativeCatalog, card: JSONObject, open: (String) -> Unit) {
     HomeTile(api,card,false,open)
 }
 
+/** Reuse the screen's vertical list so offscreen rows don't start artwork requests. */
+internal fun LazyListScope.posterRows(
+    width: Dp, section: String, cards: List<JSONObject>, api: NativeCatalog, open: (String) -> Unit,
+) {
+    val gap = 12.dp
+    val columns = ((width - ScreenInset * 2 + gap) / (112.dp + gap)).toInt().coerceAtLeast(1)
+    items(cards.chunked(columns), key = { "posters:$section:${it.first().getString("id")}" }) { row ->
+        Row(Modifier.fillMaxWidth().padding(horizontal = ScreenInset),
+            horizontalArrangement = Arrangement.spacedBy(gap)) {
+            row.forEach { card -> HomeTile(api, card, false, open, Modifier.weight(1f)) }
+            repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+        }
+    }
+}
+
 @Composable
-private fun HomeTile(api: NativeCatalog, card: JSONObject, wide: Boolean, open: (String) -> Unit) {
+private fun HomeTile(api: NativeCatalog, card: JSONObject, wide: Boolean, open: (String) -> Unit,
+                     modifier: Modifier = Modifier) {
     val path = if (wide) card.picture("image","backdrop","poster") else card.picture("poster","image","backdrop")
-    Column(Modifier.width(if (wide) 218.dp else 136.dp)
+    Column(modifier.width(if (wide) 218.dp else 136.dp)
         .clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button) { open(card.homeId()) }) {
         Box(Modifier.fillMaxWidth().aspectRatio(if (wide) 16f/9 else 2f/3)
             .clip(RoundedCornerShape(12.dp)).background(Palette.surface)) {

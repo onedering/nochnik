@@ -21,6 +21,52 @@ html.native-video, html.native-video body { background: transparent }
 #app .search .search-field .field { background: var(--color-surface-raised) }
 #app .search .search-field .field:focus { outline-color: var(--color-accent) }
 
+/* Remote instructions are injected by the server. Touch TV uses its original CSS. */
+/* Torsher teleports the full episode list to body, outside #app. */
+#app .episode-detail__hint, .episode-list .episode-list__hint { display: none }
+#app .title .episode-detail {
+  height: auto;
+  min-height: 5em;
+  margin-top: 0;
+  overflow-wrap: anywhere;
+}
+#app .title .episode-detail__meta { display: block; margin: 4px 0 0 }
+
+/* Use the title page's vertical scroll for both poster sections. */
+#app .title [data-block="similar"] .row__clip,
+#app .title [data-block="franchise"] .row__clip { overflow: hidden }
+#app .title [data-block="similar"] .row__track,
+#app .title [data-block="franchise"] .row__track {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  --tt-poster-gap: 10px;
+  gap: 16px var(--tt-poster-gap);
+  padding: 0 !important; /* ContentRow's inline spacers belong to the horizontal track. */
+  will-change: auto;
+}
+@media (max-width: 279px) {
+  #app .title [data-block="similar"] .row__track,
+  #app .title [data-block="franchise"] .row__track {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+#app .title [data-block="similar"] .row__track::after,
+#app .title [data-block="franchise"] .row__track::after { content: none }
+#app .title [data-block="similar"] .row__item,
+#app .title [data-block="franchise"] .row__item { margin: 0; min-width: 0 }
+
+/* ContentRow measures the first two wrappers to render only two horizontal
+   screens. A 1px step keeps all parts mounted. Compensating padding leaves
+   the actual button in its grid cell, and only buttons receive touches. */
+#app .title [data-block="similar"] .row__item:nth-child(2),
+#app .title [data-block="franchise"] .row__item:nth-child(2) {
+  margin-left: calc(1px - 100% - var(--tt-poster-gap));
+  padding-left: calc(100% + var(--tt-poster-gap) - 1px);
+  pointer-events: none;
+}
+#app .title [data-block="similar"] .poster-card,
+#app .title [data-block="franchise"] .poster-card { min-width: 0; width: 100%; pointer-events: auto }
+
 @media (max-width: 1366px), (orientation: portrait), (max-height: 540px) {
   #app .home .backdrop__scrim--bottom { background: linear-gradient(0deg,#000 3%,#000c 42%,#0001 90%) }
   #app .title__shade { background: linear-gradient(0deg,#000 5%,#000c 40%,#0001 96%) }

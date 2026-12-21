@@ -1,6 +1,6 @@
 package app.torsher.androidtv
 
-import android.annotation.SuppressLint
+import android.content.ContentResolver
 import android.graphics.Color
 import android.net.Uri
 import android.webkit.ValueCallback
@@ -25,11 +25,16 @@ import androidx.core.view.WindowInsetsCompat
 fun panelUrl(base: String) = "$base/panel/"
 
 fun allowsPanelUrl(base: String, target: String): Boolean = runCatching {
-    val normalized = normalizeAddress(target) ?: return false
-    val path = java.net.URI(target).normalize().path.trimEnd('/')
+    val path = serverPage(base, target)?.path?.trimEnd('/') ?: return false
     val root = java.net.URI(panelUrl(base)).path.trimEnd('/')
-    originOf(normalized) == originOf(base) && (path == root || path.startsWith("$root/"))
+    path == root || path.startsWith("$root/")
 }.getOrDefault(false)
+
+// The document picker can return after navigation or after the panel has closed.
+internal fun panelFileResult(base: String?, page: String?, uri: Uri?): Array<Uri>? {
+    if (uri == null || uri.scheme != ContentResolver.SCHEME_CONTENT || base == null || page == null) return null
+    return if (allowsPanelUrl(base, page)) arrayOf(uri) else null
+}
 
 fun View.fitDevice(onKeyboard: (Boolean) -> Unit = {}) {
     ViewCompat.setOnApplyWindowInsetsListener(this) { v, insets ->
@@ -43,26 +48,23 @@ fun View.fitDevice(onKeyboard: (Boolean) -> Unit = {}) {
     }
 }
 
-@SuppressLint("SetJavaScriptEnabled")
 class PanelActivity : ComponentActivity() {
     private var browser: WebView? = null
+    private val server by lazy { ServerStore(this).load() }
 
     private var pendingFile: ValueCallback<Array<Uri>>? = null
     private val picker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val callback = pendingFile
         pendingFile = null
-        callback?.onReceiveValue(uri?.takeIf { it.scheme == "content" }?.let { arrayOf(it) })
+        callback?.onReceiveValue(panelFileResult(server, if (isFinishing) null else browser?.url, uri))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val base = ServerStore(this).load() ?: return finish()
+        val base = server ?: return finish()
         // The panel handles its own login. No player bridge or external intents.
         val web = WebView(this).apply {
-            settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true
-            settings.allowFileAccess = false
-            settings.allowContentAccess = false
+            settings.configureServerPage()
             setBackgroundColor(getColor(R.color.background))
             webChromeClient = object : WebChromeClient() {
                 override fun onShowFileChooser(

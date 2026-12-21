@@ -15,6 +15,7 @@ import java.util.concurrent.TimeUnit
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -51,23 +52,23 @@ class PlaybackDeviceTest {
     private fun play(scenario: ActivityScenario<ComponentActivity>, surface: SurfaceView, file: File, hls: Boolean) {
         val name = file.name
         assertTrue("Missing $name", file.length() > 0)
-        val states = LinkedBlockingQueue<Pair<Long, JSONObject>>()
+        val states = LinkedBlockingQueue<JSONObject>()
         var active = false
         lateinit var player: NativePlayer
         scenario.onActivity { activity ->
             player = NativePlayer(
                 activity, surface,
-                send = { states.add(SystemClock.elapsedRealtime() to JSONObject(it)) },
+                send = { states.add(JSONObject(it)) },
                 onActiveChanged = { active = it },
             )
         }
 
-        fun await(phase: String, ready: (JSONObject) -> Boolean): Pair<Long, JSONObject> {
+        fun await(phase: String, ready: (JSONObject) -> Boolean): JSONObject {
             val deadline = SystemClock.elapsedRealtime() + 45_000
             var last: JSONObject? = null
             while (SystemClock.elapsedRealtime() < deadline) {
                 val next = states.poll(deadline - SystemClock.elapsedRealtime(), TimeUnit.MILLISECONDS) ?: break
-                last = next.second
+                last = next
                 assertTrue("$name $phase: $last", last.isNull("error"))
                 if (ready(last)) return next
             }
@@ -81,19 +82,25 @@ class PlaybackDeviceTest {
                 assertTrue(active)
                 player.handle(PlayerCommand.Play)
             }
-            val (frameAt, _) = await("first frame") { !it.isNull("frameTime") }
-            Log.i("PlaybackDeviceTest", "$name firstFrameMs=${frameAt - start}")
+            await("frame metadata") { !it.isNull("frameTime") }
             await("playback") { it.getBoolean("playing") && it.getDouble("time") >= 0.5 }
-            scenario.onActivity { player.handle(PlayerCommand.Pause) }
+            var firstFrameMs = -1L
+            scenario.onActivity {
+                firstFrameMs = checkNotNull(player.firstFrameMs) { "Missing rendered frame for $name" }
+                assertTrue(firstFrameMs in 0L..(SystemClock.elapsedRealtime() - start))
+                Log.i("PlaybackDeviceTest", "$name firstFrameMs=$firstFrameMs")
+                player.handle(PlayerCommand.Pause)
+            }
             await("pause") { it.getBoolean("paused") && !it.getBoolean("playing") }
             scenario.onActivity { player.handle(PlayerCommand.Seek(6.0, seekId = 1)) }
-            val (_, seek) = await("paused seek") { it.optInt("seekId") == 1 && !it.getBoolean("seeking") }
+            val seek = await("paused seek") { it.optInt("seekId") == 1 && !it.getBoolean("seeking") }
             assertTrue(seek.getBoolean("paused"))
             assertEquals(6.0, seek.getDouble("time"), 0.5)
             assertEquals(6.0, seek.getDouble("frameTime"), 0.5)
             if (hls) assertTrue(seek.getDouble("tsOffset").isFinite())
             scenario.onActivity { player.handle(PlayerCommand.Play) }
             await("resumed playback") { it.getBoolean("playing") && it.getDouble("time") > 6.5 }
+            scenario.onActivity { assertEquals(firstFrameMs, player.firstFrameMs) }
         } finally {
             scenario.onActivity {
                 val count = states.size
@@ -101,11 +108,12 @@ class PlaybackDeviceTest {
                 player.release()
                 val elapsed = SystemClock.elapsedRealtime() - started
                 Log.i("PlaybackDeviceTest", "$name releaseMs=$elapsed")
+                assertNull(player.firstFrameMs)
                 assertFalse(surface.keepScreenOn)
                 assertEquals("Stale callback during release", count, states.size)
             }
         }
         assertFalse(active)
-        for ((_, state) in states) assertTrue("$name release: $state", state.isNull("error"))
+        for (state in states) assertTrue("$name release: $state", state.isNull("error"))
     }
 }

@@ -19,6 +19,32 @@ screens={'home':'<main class="home"><div class="home__hero"><div class="hero her
  '<div><button class="screen-back" data-focusable>‹</button></div>'
  '<div class="title__stack"><section class="title__head" data-block="head"><div class="title__info"><h1 class="title__name">Путешествие вокруг Земли</h1><p class="title__overview">Интересная история</p><div class="title__meta-row"><span class="title__rating ratings"><span class="ratings__item">TMDB 6.7</span><span class="ratings__item">IMDb 6.9</span></span><span class="title__meta">2026 · Фильм · 2 ч 30 мин · фантастика, боевик, приключения</span><span class="title__age">PG-13</span></div><dl class="facts"><div class="facts__item"><dt class="facts__label">Премьера</dt><dd class="facts__value">15 декабря 2026 г.</dd></div><div class="facts__item"><dt class="facts__label">Бюджет</dt><dd class="facts__value">533 000 000 $</dd></div></dl></div><p class="title__overview">Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. Описание фильма. </p><span class="title__overview-more">Ещё</span><div class="title__actions"><div class="button-row"><div class="button-row__fit"><button class="action title__primary">Смотреть</button><button class="action title__secondary">Отложить</button></div></div></div></section>'+row+'</div></main>'),
 'connect':'<main class="connect"><div class="connect__body"><div class="connect__guide"><h1 class="connect__title">Подключить устройство</h1></div><div class="connect__card"><div class="connect__code">123456</div></div></div></main>'}
+episode=('<div class="block__inner episode-detail"><div class="episode-detail__text">'
+ '<h3 class="episode-detail__title">S1E1 · Название пилотной серии'
+ '<span class="episode-detail__meta">1 ч 1 мин · 10 янв. 1999 г.</span></h3>'
+ '<p class="episode-detail__hint">OK — действия · удерживать OK — отметить просмотренной</p>'
+ '<p class="episode-detail__overview">Первая серия. Здесь начинается история героев сериала.</p></div></div>')
+def title_row(block, label, cards, detail=''):
+ items=''.join(f'<div class="row__item" data-index="{i}">{card}</div>' for i,card in enumerate(cards))
+ return (f'<section class="block" data-block="{block}"><section class="row"><h2 class="row__title">{label}</h2>'
+  '<div class="row__frame"><div class="row__clip row__clip--native"><div class="row__view">'
+  f'<div class="row__track" data-focus-section="title-{block}" style="padding-left:0px;padding-right:0px">'
+  f'{items}</div></div></div></div></section>{detail}</section>')
+def title_poster(i, current=False):
+ attr=' aria-current="true"' if current else ''
+ return (f'<button class="card poster-card" type="button" data-focusable data-long-press aria-label="Фильм {i}"{attr}>'
+  f'<span class="poster-card__frame"><span class="poster-card__placeholder">Фильм {i}</span>'
+  '<span class="card__ring"></span></span></button>')
+episode_card='<button class="card episode-card" data-focusable><span class="episode-card__frame"></span></button>'
+person='<button class="card person-card" data-focusable><span class="person-card__face"></span></button>'
+blocks=(title_row('episodes','Серии',[episode_card]*10,episode)+
+ title_row('cast','В ролях',[person]*14)+title_row('crew','Создатели',[person]*14)+
+ title_row('franchise','Части фильма',[title_poster(i,i==23) for i in range(24)],
+           '<p class="title__franchise-line">Фильм 23</p>')+
+ title_row('similar','Похожее',[title_poster(i) for i in range(20)]))
+screens['title']=screens['title'].replace('</section>'+row, '</section>'+blocks)
+screens['episodes']=('<main class="episode-list"><section class="episode-list__main">'
+ '<p class="episode-list__hint">Hold OK to mark watched</p></section></main>')
 # Reproduce inline flex-shrink and the row height set by SourcesScreen after measuring one result.
 filters=''.join(f'<button class="chip action-button" style="flex-shrink:4"><span class="action-button__text"><span class="action-button__label">{label}</span></span></button>' for label in ('Все серии','Озвучка и перевод','Качество видео','Сортировка по размеру','Поиск по названию'))
 release=('<button class="source"><span class="source__name">'+'Movie.S01E05.2160p.DV.HDR10.HEVC.'*3+'</span>'
@@ -31,7 +57,49 @@ screens['sources']=('<main class="sources"><button class="screen-back">‹</butt
  '<div class="sources__history-row"><button class="history">Продолжить с последней раздачи</button></div>'
  '<div class="sources__controls">'+filters+'<button class="chip sources__reset">×</button></div>'
  '<div class="sources__list" style="--source-row-height:86px">'+release*8+'<div class="sources__footer"><button class="action">Обновить</button></div></div></section></main>')
-test="""
+title_checks="""
+function checkTitleRows(main,check) {
+ const doc=main.ownerDocument;
+ for(const name of ['episodes','cast','crew']){
+   const clip=main.querySelector('[data-block="'+name+'"] .row__clip');
+   check(clip.scrollWidth>clip.clientWidth && doc.defaultView.getComputedStyle(clip).overflowX==='auto',
+         name+' lost its horizontal rail');
+ }
+ for(const name of ['franchise','similar']){
+   const block=main.querySelector('[data-block="'+name+'"]');
+   const clip=block.querySelector('.row__clip'), view=clip.querySelector('.row__view');
+   const track=view.querySelector('.row__track'), items=[...track.children];
+   // ContentRow measures ten mounted items before rowTrack.ts computes the render window.
+   const rest=items.slice(10);
+   rest.forEach(el=>el.remove());
+   track.style.paddingRight=(rest.length*140)+'px';
+   const first=items[0].getBoundingClientRect();
+   const step=items[1].getBoundingClientRect().left-first.left;
+   const start=Math.max(0,items.findIndex(el=>el.querySelector('[aria-current=true]')));
+   const offset=Math.max(0,start*step+first.width-view.clientWidth);
+   const end=step>0 ? Math.min(items.length,Math.floor(offset/step)+2*Math.ceil(view.clientWidth/step)) : 10;
+   check(offset===0 && end===items.length,name+' missing items '+end+'/'+items.length+' offset '+offset);
+   track.style.paddingRight='0px';
+   track.append(...rest);
+   const cards=[...track.querySelectorAll('.poster-card')], boxes=cards.map(el=>el.getBoundingClientRect());
+   const bounds=clip.getBoundingClientRect();
+   check(clip.scrollWidth<=clip.clientWidth+1 && view.clientWidth<=clip.clientWidth+1 &&
+         clip.scrollHeight<=clip.clientHeight+1,name+' nested scroll');
+   check(boxes[1].top===boxes[0].top && boxes[1].left>boxes[0].right && boxes.at(-1).top>boxes[0].bottom &&
+         boxes.every(r=>r.left>=bounds.left-1 && r.right<=bounds.right+1 && r.width>=80 &&
+                      Math.abs(r.width-boxes[0].width)<1 && Math.abs(r.height-r.width*1.5)<1),name+' poster grid');
+   for(const index of [0,1,cards.length-1]){
+     const card=cards[index];
+     card.scrollIntoView({block:'center',behavior:'instant'});
+     const r=card.getBoundingClientRect();
+     check(main.scrollTop>0 && clip.scrollLeft===0 && card.contains(doc.elementFromPoint(
+           r.left+r.width/2,r.top+r.height/2)),name+' poster '+index+' unreachable');
+   }
+ }
+ main.scrollTop=0;
+}
+"""
+test=title_checks+"""
 const root=document.querySelector('#app'), report=[], $=s=>document.querySelector(s);
 const check=(x,s)=>{if(!x)report.push(s)};
 const rect=s=>$(s).getBoundingClientRect();
@@ -120,12 +188,23 @@ async function checkTrailer(main) {
    const main=$('main');
    if(main.scrollWidth>innerWidth+2)report.push(name+' overflow '+main.scrollWidth);
    if(name==='search')check(rect('.field').height>=44&&rect('.grid').top>=rect('.field').bottom,'search');
+   if(name==='episodes'){
+     // EpisodeList.vue uses Teleport to body, so selectors under #app won't match.
+     document.body.append(main);
+     check(!$('.episode-list__hint').getClientRects().length,'remote list hint');
+     main.remove();
+   }
    if(name==='title'){
+    check(!$('.episode-detail__hint').getClientRects().length,'remote episode hint');
+    const meta=rect('.episode-detail__meta'), synopsis=rect('.episode-detail__overview');
+    check(meta.height>0 && synopsis.height>0 && meta.bottom<=synopsis.top+1 &&
+      synopsis.bottom<=rect('.episode-detail').bottom+1,'clipped episode details');
     check(!$('.title__overview-more').getClientRects().length,'more label');
     check($('.title__overview').scrollHeight<=$('.title__overview').clientHeight+1,'clipped synopsis');
     check(rect('.title__meta').top>=rect('.title__rating').bottom,'metadata overlap');
     check(rect('.title__meta').top>=rect('.title__age').bottom,'age overlap');
     check([...document.querySelectorAll('.facts__item,.facts__label,.facts__value')].every(e=>e.getBoundingClientRect().right<=innerWidth+1&&e.scrollWidth<=e.clientWidth+1),'clipped facts');
+    checkTitleRows(main,check);
     await checkTrailer(main);
    }
    if(name==='title')check(rect('.title__primary').width>rect('.title__head').width*.7&&rect('.title__primary').height>=44,'play '+JSON.stringify(rect('.title__primary')));
@@ -175,11 +254,11 @@ for w,h in [(412,923),(923,412),(412,855),(923,344),(800,1280),(1280,800),(800,1
  if result != '[]': raise SystemExit(1)
 import html as markup
 inner='<!doctype html><html lang="ru" data-platform="web"><head><meta charset="utf-8"><style>'+css+'</style></head><body><div id="app">'+screens['title']+'</div><script>'+js+'</script></body></html>'
-outer="""<!doctype html><title>wait</title><iframe style="border:0" srcdoc="SRC"></iframe><script>
+outer="""<!doctype html><title>wait</title><iframe style="border:0" srcdoc="SRC"></iframe><script>"""+title_checks+"""
 const f=document.querySelector('iframe');
 window.onload=async()=>{
 const d=f.contentDocument,head=d.querySelector('.title__head'),errors=[];
-for(const [w,h] of [[412,855],[923,344],[412,855],[800,1212],[1280,732],[800,1212],[768,956],[1024,700],[768,956]]){
+for(const [w,h] of [[248,580],[412,855],[923,344],[412,855],[800,1212],[1280,732],[800,1212],[768,956],[1024,700],[768,956]]){
  f.width=w; f.height=h;
  await new Promise(r=>setTimeout(r,150));
  const rect=s=>d.querySelector(s).getBoundingClientRect();
@@ -188,6 +267,7 @@ for(const [w,h] of [[412,855],[923,344],[412,855],[800,1212],[1280,732],[800,121
  check(head===d.querySelector('.title__head'),'remount');
  check(rect('.title__meta').top>=Math.max(rect('.title__age').bottom,rect('.title__rating').bottom),'overlap');
  check([...d.querySelectorAll('.facts__item,.facts__label,.facts__value')].every(e=>e.getBoundingClientRect().right<=w+1&&e.scrollWidth<=e.clientWidth+1),'clipped');
+ checkTitleRows(d.querySelector('main.title'),check);
  const btn=d.querySelector('.title__primary');
  btn.scrollIntoView({block:'center',behavior:'instant'});
  check(rect('.title__primary').bottom<=h+1 && rect('.title__primary').top>=0,'play out of reach');

@@ -12,6 +12,8 @@ import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -119,6 +121,7 @@ class TouchTvActivity : ComponentActivity() {
                     },
                     onExit = ::finish,
                     onTrailers = { showTrailerSettings() },
+                    onPrivacy = { showPrivacyNotice() },
                 )
                 TvLayer.PICKER -> state.SaveableStateProvider("picker") {
                     TvPicker(api, open = ::openTitle, close = { showLayer(TvLayer.SHOWCASE) })
@@ -327,11 +330,12 @@ class TouchTvActivity : ComponentActivity() {
 }
 
 @Composable
-internal fun TvHub(onShowcase: () -> Unit, onPick: () -> Unit, onExit: () -> Unit, onTrailers: () -> Unit) {
+internal fun TvHub(onShowcase: () -> Unit, onPick: () -> Unit, onExit: () -> Unit,
+                   onTrailers: () -> Unit, onPrivacy: () -> Unit) {
     val first = remember { FocusRequester() }
     Box(Modifier.fillMaxSize().background(Palette.bg), contentAlignment = Alignment.Center) {
         Column(
-            Modifier.width(320.dp),
+            Modifier.width(320.dp).verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -339,6 +343,7 @@ internal fun TvHub(onShowcase: () -> Unit, onPick: () -> Unit, onExit: () -> Uni
             TvAction("Витрина", Modifier.fillMaxWidth().focusRequester(first), onShowcase)
             TvAction("Подбор", Modifier.fillMaxWidth(), onPick)
             TvAction("Трейлеры · TMDB", Modifier.fillMaxWidth(), onTrailers)
+            TvAction("Конфиденциальность", Modifier.fillMaxWidth(), onPrivacy)
             TvAction("Выход", Modifier.fillMaxWidth(), onExit)
         }
     }

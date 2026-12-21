@@ -23,6 +23,7 @@
   <string name="nav_series">剧集</string>
   <string name="nav_catalog">目录</string>
   <string name="nav_settings">设置</string>
+  <string name="server_settings">服务器设置</string>
   <string name="nav_profiles">用户配置</string>
   <string name="nav_library">媒体库</string>
   <string name="nav_videos">家庭视频</string>

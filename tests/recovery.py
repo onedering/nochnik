@@ -26,6 +26,16 @@ window.fetch = async (input, options) => {
 test = """
 (async () => {
   const check = (v, msg) => {if (!v) throw Error(msg)};
+  const grid = document.createElement('section');
+  grid.className = 'title';
+  grid.innerHTML = '<div data-block="similar"><img class="poster-card__image" src="https://media.invalid/example.jpg"></div>' +
+    '<div data-block="franchise"><img loading="eager" class="poster-card__image" src="https://media.invalid/collection.jpg"></div>' +
+    '<img class="title__backdrop" src="https://media.invalid/hero.jpg">';
+  document.body.append(grid);
+  await Promise.resolve();
+  const [tile, eager, hero] = grid.querySelectorAll('img');
+  check(tile.loading === 'lazy' && eager.loading === 'eager' && !hero.hasAttribute('loading'), 'grid image priority');
+  grid.remove();
   const request = async (path, queue, options) => {
     calls = 0;
     replies = queue;
@@ -80,6 +90,8 @@ test = """
 with tempfile.TemporaryDirectory() as work:
     page = Path(work) / 'fixture.html'
     script = '\n'.join((assets/name).read_text() for name in ['recovery.js','stats.js'])
+    # Give the cover observer a synthetic same-origin URL. Chromium blocks all host lookups.
+    script += '\n((location) => {\n' + (assets/'covers.js').read_text() + '\n})(new URL("https://media.invalid/"));'
     page.write_text(fixture + '<script>' + script + test + '</script>')
     html = subprocess.check_output([
         os.environ['CHROME'], '--disable-dev-shm-usage', '--disable-gpu',
