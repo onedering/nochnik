@@ -101,8 +101,7 @@ class Showcase(
             mediaPlaybackRequiresUserGesture = false
         }
         view.setBackgroundColor(Palette.bg.toArgb())
-        view.isFocusable = true
-        view.isFocusableInTouchMode = true
+        view.configureShowcaseFocus(tv)
         view.webViewClient = Client()
         // Медиакнопки WebView в страницу не передаёт: они уходят витрине через
         // мост. Back так не ловим — его разбирает OnBackPressedDispatcher

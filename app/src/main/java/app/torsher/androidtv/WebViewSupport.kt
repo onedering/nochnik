@@ -4,11 +4,22 @@ import android.annotation.SuppressLint
 import android.os.Build
 import android.webkit.CookieManager
 import android.webkit.WebSettings
+import android.webkit.WebView
 import java.net.URI
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+
+internal fun WebView.configureShowcaseFocus(tv: Boolean) {
+    isFocusable = true
+    isFocusableInTouchMode = true
+    // The TV page draws focus on its controls. A second Android highlight on the
+    // full-window WebView stays over the video even after the controls fade out.
+    if (tv && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        defaultFocusHighlightEnabled = false
+    }
+}
 
 // Both server UIs require JavaScript and DOM storage. Imports use the system picker.
 @SuppressLint("SetJavaScriptEnabled")

@@ -1,5 +1,17 @@
 # История изменений
 
+## [1.11.0-003](https://github.com/onedering/torsher-touch/releases/tag/v1.11.0-003) · 24 декабря 2026
+
+### Русский
+
+- **Android TV.** Отключили системную рамку фокуса вокруг прозрачной витрины на Android 8 и новее. Такая рамка могла оставаться поверх фильма после скрытия кнопок. Подсветка выбранной кнопки и навигация пультом сохранены.
+- **Обновление.** Установи Torsher-Touch-TV поверх версии 002. Для телефона и планшета поведение не изменилось. Проверили обновление и навигацию на эмуляторе Android 15. Исчезновение линии на конкретном телевизоре ещё нужно подтвердить.
+
+### English
+
+- **Android TV.** Disabled the system focus outline around the transparent WebView on Android 8 and later. It could remain over the video after playback controls disappeared. Individual buttons still show focus when using the remote.
+- **Update.** Install Torsher-Touch-TV over build 002. Phone and tablet behavior is unchanged. We tested the upgrade and remote navigation on an Android 15 emulator. The fix still needs confirmation on the affected TV.
+
 ## [1.11.0-002](https://github.com/onedering/torsher-touch/releases/tag/v1.11.0-002) · 21 декабря 2026
 
 ### Русский

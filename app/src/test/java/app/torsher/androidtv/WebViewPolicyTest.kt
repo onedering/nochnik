@@ -1,11 +1,13 @@
 package app.torsher.androidtv
 
 import android.webkit.WebSettings
+import android.webkit.WebView
 import androidx.core.net.toUri
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.fakes.RoboWebSettings
 
@@ -13,6 +15,21 @@ import org.robolectric.fakes.RoboWebSettings
 @Config(sdk = [35])
 class WebViewPolicyTest {
     private val base = "http://torsher.local:8080/media"
+
+    @Test fun onlyTvDisablesTheWindowHighlight() {
+        for (tv in listOf(true, false)) {
+            val view = WebView(RuntimeEnvironment.getApplication())
+            try {
+                view.defaultFocusHighlightEnabled = true
+                view.configureShowcaseFocus(tv)
+                assertEquals(!tv, view.defaultFocusHighlightEnabled)
+                assertTrue(view.isFocusable)
+                assertTrue(view.isFocusableInTouchMode)
+            } finally {
+                view.destroy()
+            }
+        }
+    }
 
     @Test fun serverPagesKeepStorageWithoutDirectFileOrContentAccess() {
         // Robolectric 4.18.1 ignores the Safe Browsing setter. Record the request explicitly.

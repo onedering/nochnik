@@ -15,6 +15,32 @@ import org.junit.Test
 
 /** Exercise the actual WebView coordinate conversion on an inset, scaled page. */
 class PlayerTouchDeviceTest {
+    @Test fun transparentTvOverlayKeepsRemoteFocusWithoutAWindowHighlight() {
+        ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+            lateinit var browser: WebView
+            scenario.onActivity { activity ->
+                browser = WebView(activity).apply {
+                    configureShowcaseFocus(tv = true)
+                    setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                }
+                activity.setContentView(browser)
+            }
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            scenario.onActivity {
+                try {
+                    assertTrue(browser.requestFocus())
+                    assertTrue(browser.hasFocus())
+                    if (android.os.Build.VERSION.SDK_INT >= 26) {
+                        assertEquals(false, browser.defaultFocusHighlightEnabled)
+                    }
+                } finally {
+                    (browser.parent as android.view.ViewGroup).removeView(browser)
+                    browser.destroy()
+                }
+            }
+        }
+    }
+
     @Test fun adjustmentsOnlyStartOnEmptyVideo() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val script = context.assets.open("player.js").bufferedReader().use { it.readText() }
