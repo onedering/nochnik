@@ -1,5 +1,15 @@
 # Ночник · Nightlight
 
+## 0.1.0-alpha02 · В разработке
+
+### Русский
+
+Каталог TMDB можно сохранить отдельно, без логина и пароля трекера. Если RuTracker требует проверки, можно открыть сайт в браузере и выбрать скачанный файл .torrent прямо из приложения. Браузер и приложение используют разные сеансы.
+
+### English
+
+Save TMDB settings independently of the tracker account. When RuTracker requires verification, open its website in a browser and select the downloaded .torrent file in the app. Browser sign-in stays in the browser.
+
 ## 0.1.0-alpha01
 
 ### Русский

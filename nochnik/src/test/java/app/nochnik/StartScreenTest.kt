@@ -24,7 +24,7 @@ class StartScreenTest {
             val scope = rememberCoroutineScope()
             val state = remember { Discovery(AccountStore(ui.activity), scope, "ru-RU") }
             discovery = state
-            DiscoverScreen(state, null, false, {}, state::show, { opens++ }, {})
+            DiscoverScreen(state, null, false, {}, state::show, { opens++ }, {}, {})
         }
         ui.onNodeWithText("Подключить Torsher").assertDoesNotExist()
         ui.runOnIdle { discovery.show(Destination.Profile) }
@@ -36,6 +36,37 @@ class StartScreenTest {
         ui.onNodeWithText("Проверить и сохранить").assertDoesNotExist()
         ui.onNodeWithText("Назад").performClick()
         ui.onNodeWithText("Открыть файл или magnet").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test fun trackerChallengeOffersManualRecovery() {
+        var picks = 0
+        ui.setContent {
+            val scope = rememberCoroutineScope()
+            val state = remember {
+                Discovery(AccountStore(ui.activity), scope, "ru-RU").apply { show(Destination.Releases) }
+            }
+            DiscoverScreen(state, R.string.challenge, false, {}, state::show, {}, {}, pick = { picks++ })
+        }
+        ui.onNodeWithText("Повторить").assertDoesNotExist()
+        ui.onNodeWithText("Открыть RuTracker").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("Открыть .torrent").performScrollTo().performClick()
+        ui.runOnIdle { assertEquals(1, picks) }
+    }
+
+    @Test fun setupOffersCatalogOnlyWithJustTmdbKey() {
+        ui.setContent {
+            val scope = rememberCoroutineScope()
+            val state = remember {
+                Discovery(AccountStore(ui.activity), scope, "ru-RU").apply { show(Destination.Settings) }
+            }
+            DiscoverScreen(state, null, false, {}, state::show, {}, {}, {})
+        }
+        ui.onNodeWithText("Сохранить только TMDB").assertDoesNotExist()
+        val keyLabel = hasText("Ключ API или токен чтения")
+        ui.onNode(hasSetTextAction() and (keyLabel or hasAnyDescendant(keyLabel)))
+            .performTextInput("test-key")
+        ui.onNodeWithText("Сохранить только TMDB").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("Проверить и сохранить").assertDoesNotExist()
     }
 
     @Test fun homeShowsBothKindsAndOpensTheRightTitle() {

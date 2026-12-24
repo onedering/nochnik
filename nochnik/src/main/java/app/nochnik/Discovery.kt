@@ -42,11 +42,11 @@ internal class Discovery(
 
     fun initialize() = request {
         val record = withContext(Dispatchers.IO) { store.load() } ?: return@request
-        use(record, TmdbCatalog(record.key, language), RuTracker(record.user, record.password))
+        use(record, TmdbCatalog(record.key, language), record.trackerOrNull())
         weekly = catalog!!.search("")
     }
 
-    private fun use(record: Account, tmdb: TmdbCatalog, tracker: RuTracker) {
+    private fun use(record: Account, tmdb: TmdbCatalog, tracker: RuTracker?) {
         account = record
         catalog = tmdb
         this.tracker = tracker
@@ -60,8 +60,8 @@ internal class Discovery(
     fun save(record: Account) = request {
         val tmdb = TmdbCatalog(record.key, language)
         val titles = tmdb.search("")
-        val source = RuTracker(record.user, record.password)
-        source.login()
+        val source = record.trackerOrNull()
+        source?.login()
         withContext(Dispatchers.IO) { store.save(record) }
         use(record, tmdb, source)
         weekly = titles
@@ -121,10 +121,16 @@ internal class Discovery(
     }
 
     fun find(title: Title) {
-        val source = tracker ?: return
         selected = title
         if (destination != Destination.Releases) show(Destination.Releases)
         releases = emptyList()
+        val source = tracker
+        if (source == null) {
+            job?.cancel()
+            busy = false
+            message = R.string.manual_tracker
+            return
+        }
         request {
             val matches = source.search(title.name)
             val hits = if (matches.isEmpty() && title.original.isNotBlank() &&
@@ -164,6 +170,12 @@ internal class Discovery(
             }
         }
     }
+}
+
+internal fun Account.trackerOrNull(): RuTracker? {
+    if (user.isEmpty() && password.isEmpty()) return null
+    require(user.isNotBlank() && password.isNotEmpty())
+    return RuTracker(user, password)
 }
 
 internal fun rank(hits: List<Release>, title: Title): List<Release> =

@@ -32,7 +32,7 @@
     <string name="buffering">Загрузка, %1$s</string>
     <string name="graphite">Графит</string>
     <string name="welcome">Кино на телефоне</string>
-    <string name="intro">На телефоне можно искать фильмы и раздачи без домашнего сервера. Для начала подключи TMDB и RuTracker.</string>
+    <string name="intro">Подключи TMDB для каталога. Для поиска раздач в приложении добавь RuTracker.</string>
     <string name="setup">Настроить Ночник</string>
     <string name="server">Подключить Torsher</string>
     <string name="manual">Открыть файл или magnet</string>
@@ -52,7 +52,11 @@
     <string name="loading">Загрузка…</string>
     <string name="tmdb_invalid">TMDB отклонил ключ или токен.</string>
     <string name="tracker_invalid">RuTracker не подтвердил вход. Проверь логин и пароль.</string>
-    <string name="challenge">RuTracker запросил дополнительную проверку. Автоматический вход остановлен.</string>
+    <string name="challenge">RuTracker запросил проверку. Пройди её в браузере, скачай файл .torrent и открой его здесь. Вход в браузере действует только там.</string>
+    <string name="open_tracker">Открыть RuTracker</string>
+    <string name="catalog_only">Сохранить только TMDB</string>
+    <string name="manual_tracker">Для поиска в приложении подключи RuTracker. Можно выбрать раздачу в браузере и открыть файл здесь.</string>
+    <string name="no_browser">Не удалось открыть браузер. Открой rutracker.org вручную.</string>
     <string name="service_error">Не удалось получить данные. Проверь подключение или повтори позже.</string>
     <string name="movie">Фильм</string>
     <string name="series">Сериал</string>

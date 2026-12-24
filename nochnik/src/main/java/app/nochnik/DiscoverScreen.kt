@@ -32,6 +32,7 @@ import java.util.Locale
 internal fun DiscoverScreen(
     state: Discovery, error: Int?, oled: Boolean, theme: (Boolean) -> Unit,
     navigate: (Destination) -> Unit, server: () -> Unit, download: (Release) -> Unit,
+    pick: () -> Unit,
 ) {
     val panel = panelColor(oled)
     val context = LocalContext.current
@@ -59,7 +60,16 @@ internal fun DiscoverScreen(
             }
             if (message != null) item {
                 BasicText(stringResource(message), style = style(15, Clay))
-                if (state.message != null && place != Destination.Settings) {
+                if (message == R.string.challenge || message == R.string.manual_tracker ||
+                    message == R.string.tracker_invalid) {
+                    var noBrowser by remember { mutableStateOf(false) }
+                    TextButton(R.string.open_tracker) {
+                        val page = Intent(Intent.ACTION_VIEW, "https://rutracker.org/forum/".toUri())
+                        noBrowser = runCatching { context.startActivity(page) }.isFailure
+                    }
+                    if (noBrowser) BasicText(stringResource(R.string.no_browser), style = style(14, Muted))
+                    TextButton(R.string.pick_file, pick)
+                } else if (state.message != null && place != Destination.Settings) {
                     TextButton(R.string.retry) {
                         if (place == Destination.Releases) state.selected?.let(state::find)
                         else if (state.account == null) state.initialize()
@@ -72,7 +82,8 @@ internal fun DiscoverScreen(
                 Destination.Profile -> {
                     item {
                         Column(Modifier.padding(vertical = 22.dp)) {
-                            BasicText(state.account?.user ?: stringResource(R.string.device), style = style(28, Cream, true))
+                            BasicText(state.account?.user?.takeIf(String::isNotBlank) ?: stringResource(R.string.device),
+                                style = style(28, Cream, true))
                             BasicText(stringResource(R.string.local), style = style(15, Muted))
                         }
                     }
@@ -188,6 +199,12 @@ private fun SettingsForm(state: Discovery, panel: Color) {
             Action(R.string.save, Clay, Ink) {
                 focus.clearFocus()
                 state.save(Account(key.trim(), user.trim(), password))
+            }
+        }
+        if (!state.busy && key.isNotBlank() && current?.user.isNullOrEmpty()) {
+            TextButton(R.string.catalog_only) {
+                focus.clearFocus()
+                state.save(Account(key.trim(), "", ""))
             }
         }
         if (current != null && !state.busy) {

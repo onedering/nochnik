@@ -32,7 +32,7 @@
     <string name="buffering">Buffering, %1$s</string>
     <string name="graphite">Graphite</string>
     <string name="welcome">Cinema on your phone</string>
-    <string name="intro">Search for movies and torrents on this phone. Connect TMDB and RuTracker to get started.</string>
+    <string name="intro">Connect TMDB to browse titles. Add RuTracker to search for releases in the app.</string>
     <string name="setup">Set up Nightlight</string>
     <string name="server">Connect to Torsher</string>
     <string name="manual">Open a file or magnet link</string>
@@ -52,7 +52,11 @@
     <string name="loading">Loading…</string>
     <string name="tmdb_invalid">TMDB rejected the key or token.</string>
     <string name="tracker_invalid">RuTracker sign-in failed. Check your username and password.</string>
-    <string name="challenge">RuTracker requires additional verification. Automatic sign-in stopped.</string>
+    <string name="challenge">RuTracker needs verification. Complete it in your browser, download a .torrent file and open it here. Browser sign-in stays in the browser.</string>
+    <string name="open_tracker">Open RuTracker</string>
+    <string name="catalog_only">Save TMDB only</string>
+    <string name="manual_tracker">Connect RuTracker for in-app search, or choose a release in your browser and open the file here.</string>
+    <string name="no_browser">Cannot open a browser. Visit rutracker.org manually.</string>
     <string name="service_error">Unable to retrieve data. Check your connection or try again later.</string>
     <string name="movie">Movie</string>
     <string name="series">TV show</string>

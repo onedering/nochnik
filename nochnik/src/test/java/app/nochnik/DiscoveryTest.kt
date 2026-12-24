@@ -4,6 +4,13 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class DiscoveryTest {
+    @Test fun catalogOnlyDoesNotCreateATracker() {
+        org.junit.Assert.assertNull(Account("key", "", "").trackerOrNull())
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            Account("key", "user", "").trackerOrNull()
+        }
+    }
+
     @Test fun activeReleasesBeforeDeadOnesAndCorrectYearFirst() {
         val title = Title(42, false, "Фильм", "Movie", "2008", "", null, 0.0)
         val hits = listOf(
