@@ -60,12 +60,12 @@ jobs:
           PROFILE
           fi
           "$CHROME" --disable-gpu --dump-dom about:blank
-          # Torsher 1.11.0, linux/amd64. Extract the TV stylesheet without starting the server.
-          image=ghcr.io/torsher-app/torsher@sha256:c5ea7954938e0891adaf71369b1539b67a6044d40f63d774877b74f6567e9604
+          # Torsher 1.12.0, linux/amd64. Extract the TV stylesheet without starting the server.
+          image=ghcr.io/torsher-app/torsher@sha256:45af0315a243a2671e1dd36dd3f00941cb21319813e07feb5958cff76718ec2c
           container=$(docker create "$image")
           export TORSHER_CSS="$RUNNER_TEMP/tv.css"
-          docker cp "$container:/app/tv/dist/assets/index-BN2Q3JXw.css" "$TORSHER_CSS"
-          echo "10f2cd112507e235f595c47a4864d024ffc5ce9f045422cee688f5ffa1b4e9ae  $TORSHER_CSS" | sha256sum -c -
+          docker cp "$container:/app/tv/dist/assets/index-DxOb4kwt.css" "$TORSHER_CSS"
+          echo "1ede5e2b26dcb5a2ca2e972fb5ce7b6a818771cac3af0831b440236da1699f9b  $TORSHER_CSS" | sha256sum -c -
           python3 tests/layout.py "$TORSHER_CSS"
           python3 tests/player.py "$TORSHER_CSS"
           python3 tests/recovery.py

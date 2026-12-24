@@ -15,6 +15,7 @@
   <string name="catalog_my_library">我的媒体库</string>
   <string name="catalog_recently_added">最近添加</string>
   <string name="catalog_recently_in_library">媒体库最近添加</string>
+  <string name="catalog_downloading">正在下载</string>
   <string name="catalog_theme_space">太空</string>
   <string name="catalog_theme_zombies">丧尸</string>
   <string name="catalog_theme_vampires">吸血鬼</string>

@@ -1,0 +1,15 @@
+<resources>
+  <string name="tv_hyperhdr">HyperHDR</string>
+  <string name="tv_hyperhdr_notice">Если включить отправку, Touch TV будет передавать уменьшенные кадры из своего плеера на это устройство HyperHDR во время просмотра. Кадры передаются без шифрования и остаются в локальной сети. Настройка общая для всех сохранённых аккаунтов на этом телевизоре.</string>
+  <string name="tv_hyperhdr_enable">Отправлять кадры во время просмотра</string>
+  <string name="tv_hyperhdr_on">Вкл.</string>
+  <string name="tv_hyperhdr_off">Выкл.</string>
+  <string name="tv_hyperhdr_host">Частный адрес IPv4 (порт TCP 19444)</string>
+  <string name="tv_hyperhdr_test">Проверить</string>
+  <string name="tv_hyperhdr_save">Сохранить</string>
+  <string name="tv_hyperhdr_cancel">Отмена</string>
+  <string name="tv_hyperhdr_invalid">Введи частный адрес IPv4.</string>
+  <string name="tv_hyperhdr_checking">Проверяем подключение…</string>
+  <string name="tv_hyperhdr_connected">HyperHDR ответил. Кадры при проверке не отправлялись.</string>
+  <string name="tv_hyperhdr_unreachable">Проверка HyperHDR не прошла. Проверь адрес и JSON API на порту TCP 19444.</string>
+</resources>

@@ -1,5 +1,5 @@
 """Run CHROME=/path/to/chromium python3 tests/appearance.py /path/to/server.css
-Check the Torsher 1.11.0 showcase on a synthetic DOM, without a server or stream.
+Check the Torsher 1.12.0 showcase on a synthetic DOM, without a server or stream.
 """
 import html
 import os

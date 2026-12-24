@@ -1,5 +1,5 @@
 """Run CHROME=/path/to/chromium python3 tests/player.py /path/to/server.css
-Use the trusted stylesheet from the Torsher 1.11.0 web client.
+Use the trusted stylesheet from the Torsher 1.12.0 web client.
 Checks player controls and settings in both orientations with simulated events, without streaming video.
 """
 import sys

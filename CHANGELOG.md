@@ -1,5 +1,23 @@
 # История изменений
 
+## [1.12.0-001](https://github.com/onedering/torsher-touch/releases/tag/v1.12.0-001) · 24 декабря 2026
+
+### Русский
+
+- **Torsher 1.12.0.** Оба приложения показывают раздел «Сейчас загружается», когда сервер возвращает активные загрузки для выбранного профиля.
+- **Главное и «Что посмотреть» на ТВ.** Стрелками и кнопкой «ОК» переключайся между продолжением просмотра, подборками и рекомендациями. Повторное нажатие «ОК» на «Главном» обновляет три жанровые подборки. Полная витрина доступна в соседней вкладке.
+- **Touch TV и HyperHDR.** На главной нажми «Меню» или «Назад», выбери HyperHDR, введи частный IPv4 и проверь связь. Включи отправку и сохрани настройки. Во время просмотра плеер передаёт уменьшенные кадры без звука. Пауза и выход останавливают передачу.
+- **Локальная сеть.** Подсветка выключена по умолчанию. Настройка общая для всех аккаунтов на ТВ. Используй доверенную сеть с доступным JSON API на TCP 19444. Кадры передаются без шифрования. Приоритет 150 должен быть свободен.
+- **Обновление.** Установи APK своей платформы поверх 1.11.0-002 или 1.11.0-003. Проверены протокол HyperHDR и захват тестового кадра на Android. Работу подсветки с конкретным телевизором и его декодером ещё нужно подтвердить.
+
+### English
+
+- **Torsher 1.12.0.** Both clients show a localized “Downloading now” row when the server returns active downloads for the current profile.
+- **Home and What to watch on TV.** Use the remote to resume a title, browse three random genre collections, or get recommendations. Select Home again to shuffle the collections. The full server interface remains available in a separate tab.
+- **Touch TV and HyperHDR.** Press Menu or Back on the home screen, choose HyperHDR, enter a private IPv4 address and test the connection. Enable sharing and save. The player sends downscaled video frames without audio during playback. Pausing or leaving the app stops sharing.
+- **Local network.** Lighting is off by default. All accounts on the TV share this setting. Use a trusted network with the JSON API available on TCP 19444. Frames are unencrypted. Reserve priority 150 for Touch TV.
+- **Update.** Install the matching APK over 1.11.0-002 or 1.11.0-003. Tests cover the HyperHDR protocol and synthetic frame capture on Android. Lighting on a physical TV still needs verification with its video decoder.
+
 ## [1.11.0-003](https://github.com/onedering/torsher-touch/releases/tag/v1.11.0-003) · 24 декабря 2026
 
 ### Русский

@@ -6,8 +6,8 @@ plugins {
 }
 
 // Reset the Touch revision on a new server base. Android's installation counter never resets.
-val productVersion = "1.11.0-003"
-val installationCode = 101100102
+val productVersion = "1.12.0-001"
+val installationCode = 101100103
 
 // Production keys stay outside the checkout. Without credentials release artifacts stay unsigned.
 val releaseKeystore = providers.environmentVariable("ANDROID_KEYSTORE_PATH").orNull
@@ -67,6 +67,11 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.findByName("release")
         }
+    }
+
+    // Test TV-only components in the isolated debug package. Keep them out of mobile APKs.
+    for (variant in listOf("debug", "tvPreview")) {
+        sourceSets.getByName(variant).kotlin.directories.add("src/tvPlayback/java")
     }
 
     compileOptions {

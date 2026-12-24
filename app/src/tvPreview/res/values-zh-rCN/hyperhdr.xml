@@ -1,0 +1,15 @@
+<resources>
+  <string name="tv_hyperhdr">HyperHDR</string>
+  <string name="tv_hyperhdr_notice">启用后，Touch TV 会在播放期间将播放器中的缩小视频帧发送到这台 HyperHDR 设备。视频帧在本地网络中以未加密方式传输，仅留在本地网络中。这台电视上的所有已保存账号共用此设置。</string>
+  <string name="tv_hyperhdr_enable">播放时发送视频帧</string>
+  <string name="tv_hyperhdr_on">开</string>
+  <string name="tv_hyperhdr_off">关</string>
+  <string name="tv_hyperhdr_host">私有 IPv4 地址（TCP 端口 19444）</string>
+  <string name="tv_hyperhdr_test">测试</string>
+  <string name="tv_hyperhdr_save">保存</string>
+  <string name="tv_hyperhdr_cancel">取消</string>
+  <string name="tv_hyperhdr_invalid">请输入私有 IPv4 地址。</string>
+  <string name="tv_hyperhdr_checking">正在检查连接…</string>
+  <string name="tv_hyperhdr_connected">HyperHDR 已响应。测试期间未发送视频帧。</string>
+  <string name="tv_hyperhdr_unreachable">HyperHDR 连接检查失败。请检查地址和 TCP 端口 19444 上的 JSON API。</string>
+</resources>

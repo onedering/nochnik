@@ -15,6 +15,7 @@
   <string name="catalog_my_library">Моя библиотека</string>
   <string name="catalog_recently_added">Недавно добавлено</string>
   <string name="catalog_recently_in_library">Недавно в библиотеке</string>
+  <string name="catalog_downloading">Сейчас загружается</string>
   <string name="catalog_theme_space">Про космос</string>
   <string name="catalog_theme_zombies">Зомби</string>
   <string name="catalog_theme_vampires">Вампиры</string>

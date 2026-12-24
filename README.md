@@ -4,14 +4,14 @@
   <p>Неофициальный клиент <a href="https://github.com/torsher-app/torsher/">Torsher</a> для телефонов, планшетов и Android TV.</p>
   <p>Browse your self-hosted library, discover films and series, and watch with the built-in Media3 player.</p>
   <p>
-    <a href="https://github.com/onedering/torsher-touch/releases/tag/v1.11.0-003"><img alt="1.11.0-003" src="https://img.shields.io/badge/release-1.11.0--003-E8B84A"></a>
+    <a href="https://github.com/onedering/torsher-touch/releases/tag/v1.12.0-001"><img alt="1.12.0-001" src="https://img.shields.io/badge/release-1.12.0--001-E8B84A"></a>
     <img alt="Android 7.0 и новее" src="https://img.shields.io/badge/Android-7.0%2B-3DDC84">
     <a href="LICENSE"><img alt="AGPL-3.0" src="https://img.shields.io/badge/License-AGPL--3.0-576CBC"></a>
   </p>
   <p>
-    <strong><a href="https://github.com/onedering/torsher-touch/releases/download/v1.11.0-003/Torsher-Touch-1.11.0-003.apk">Телефон и планшет · APK</a></strong> ·
-    <strong><a href="https://github.com/onedering/torsher-touch/releases/download/v1.11.0-003/Torsher-Touch-TV-1.11.0-003.apk">Android TV · APK</a></strong> ·
-    <a href="https://github.com/onedering/torsher-touch/releases/download/v1.11.0-003/SHA256SUMS.txt">SHA-256</a> ·
+    <strong><a href="https://github.com/onedering/torsher-touch/releases/download/v1.12.0-001/Torsher-Touch-1.12.0-001.apk">Телефон и планшет · APK</a></strong> ·
+    <strong><a href="https://github.com/onedering/torsher-touch/releases/download/v1.12.0-001/Torsher-Touch-TV-1.12.0-001.apk">Android TV · APK</a></strong> ·
+    <a href="https://github.com/onedering/torsher-touch/releases/download/v1.12.0-001/SHA256SUMS.txt">SHA-256</a> ·
     <a href="https://github.com/onedering/torsher-touch/releases">Все версии</a>
   </p>
 </div>
@@ -27,13 +27,13 @@
 > [!NOTE]
 > **Обновление с 1.11.0.** Открой **Профиль → О программе → [Все выпуски](https://github.com/onedering/torsher-touch/releases)**. Проверка в старой версии пропускает теги с номером сборки. Установи APK поверх текущего приложения. У обоих пакетов сохранён прежний тестовый сертификат GitHub.
 
-В `1.11.0-003` первые три числа обозначают базу Torsher, последние три обозначают выпуск Touch. Версии с `-beta` предназначены для тестирования.
+В `1.12.0-001` первые три числа обозначают базу Torsher, последние три обозначают выпуск Touch. Версии с `-beta` предназначены для тестирования.
 
 [Первый запуск](#первый-запуск) · [Аккаунты](#аккаунты) · [Android TV](#android-tv) · [Конфиденциальность](PRIVACY.md) · [Изменения](CHANGELOG.md)
 
 ## Первый запуск
 
-Понадобятся работающий [сервер Torsher](https://github.com/torsher-app/torsher/), Android 7.0 или новее и актуальный Android System WebView. Клиент рассчитан на сервер версии 1.11.0. Для обновления установи APK своей платформы поверх предыдущего. Для телевизора скачай [Touch TV](#android-tv).
+Понадобятся работающий [сервер Torsher](https://github.com/torsher-app/torsher/), Android 7.0 или новее и актуальный Android System WebView. Клиент рассчитан на сервер версии 1.12.0. Для обновления установи APK своей платформы поверх предыдущего. Для телевизора скачай [Touch TV](#android-tv).
 
 1. Установи APK. Приложение появится под именем **Torsher Touch** и может работать рядом с клиентом для Android TV.
 2. Введи адрес сервера, например `https://media.example`, и нажми **Подключиться**. Адрес сохранится на устройстве.
@@ -106,7 +106,19 @@ Open **Profile → Settings → Language** on a phone or tablet, or **Menu → L
 
 ## Android TV
 
-**Touch TV** собирается отдельно командой `./gradlew :app:assembleTvPreview`. Пакет `local.torsher.touch.tv` устанавливается рядом с официальным клиентом. В витрине на главной нажми «Меню» или «Назад» для перехода к подбору и настройкам трейлеров. В карточке «Меню» запускает трейлер. Для внешних ссылок на ТВ понадобится совместимое приложение или браузер.
+**Touch TV** собирается отдельно командой `./gradlew :app:assembleTvPreview`. Пакет `local.torsher.touch.tv` устанавливается рядом с официальным клиентом.
+
+После входа на **Главном** можно продолжить просмотр или выбрать фильм и сериал из трёх случайных жанровых подборок. Повторное нажатие «ОК» на вкладке «Главное» меняет подборки. Во вкладке **Что посмотреть** доступен случайный фильм и рекомендации профиля. Выбирай вкладки стрелками и подтверждай кнопкой «ОК».
+
+**Витрина сервера** открывает полный интерфейс Torsher. Для перехода к настройкам нажми «Меню» или «Назад» на главной. В карточке «Меню» запускает трейлер. Для внешних ссылок на ТВ понадобится совместимое приложение или браузер.
+
+### Подсветка HyperHDR
+
+1. На главной в Touch TV нажми «Меню» или «Назад» и выбери **HyperHDR**.
+2. Введи локальный IPv4-адрес устройства с HyperHDR. Нажми **Проверить**. Для проверки нужен доступ к JSON API по TCP на порту 19444 без запроса токена. Проверка не меняет цвет ленты.
+3. Включи отправку кадров и нажми **Сохранить**. Запусти видео во встроенном плеере. Во время паузы и при выходе из приложения передача прекращается.
+
+Настройка общая для всех аккаунтов на этом ТВ, по умолчанию выключена. Используй доверенную сеть. Кадры 96 × 54 передаются без шифрования до 10 раз в секунду. Оставь приоритет 150 свободным для Touch TV. Если соединение оборвётся, время действия последнего кадра ограничено одной секундой. Защищённое видео и некоторые аппаратные декодеры могут блокировать копирование кадров.
 
 ## Карточка и плеер
 

@@ -1,5 +1,5 @@
 """Run CHROME=/path/to/chromium python3 tests/layout.py /path/to/server.css
-Use the trusted stylesheet from the Torsher 1.11.0 web client.
+Use the trusted stylesheet from the Torsher 1.12.0 web client.
 Exercises synthetic DOM fixtures, not the native Android shell.
 """
 import sys

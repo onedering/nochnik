@@ -15,6 +15,7 @@
   <string name="catalog_my_library">My library</string>
   <string name="catalog_recently_added">Recently added</string>
   <string name="catalog_recently_in_library">Recently added to the library</string>
+  <string name="catalog_downloading">Downloading now</string>
   <string name="catalog_theme_space">Space</string>
   <string name="catalog_theme_zombies">Zombies</string>
   <string name="catalog_theme_vampires">Vampires</string>

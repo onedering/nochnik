@@ -42,7 +42,8 @@ import androidx.webkit.WebViewCompat
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
-private enum class TvLayer { SHOWCASE, HUB, PICKER }
+private const val HOME_RENDERED =
+    "['', '#', '#/'].includes(location.hash.split('?')[0]) && !!document.querySelector('main.home .rail')"
 
 class TouchTvActivity : ComponentActivity() {
     override fun attachBaseContext(newBase: android.content.Context) =
@@ -57,9 +58,12 @@ class TouchTvActivity : ComponentActivity() {
     private lateinit var root: FrameLayout
     private lateinit var shell: ComposeView
     private lateinit var player: NativePlayer
+    private lateinit var lighting: HyperHdrSync
     private var showcase: Showcase? = null
     private var catalog by mutableStateOf<NativeCatalog?>(null)
     private var layer by mutableStateOf(TvLayer.SHOWCASE)
+    private var landing: TvLayer? = TvLayer.HOME
+    private var beforeMenu = TvLayer.SHOWCASE
     private var playing = false
     private var revision = 0L
 
@@ -73,10 +77,12 @@ class TouchTvActivity : ComponentActivity() {
         shell = ComposeView(this).apply { setContent { TvContent() } }
         // Видео рисуется под витриной: поверхность — нижний слой окна
         val surface = VideoSurface(this).apply { visibility = View.GONE }
+        lighting = HyperHdrSync(surface, lifecycleScope)
         player = NativePlayer(
             this,
             surface,
             send = { showcase?.send(it) },
+            onPlaybackChanged = lighting::playback,
             onActiveChanged = { active ->
                 playing = active
                 if (active) showLayer(TvLayer.SHOWCASE) else catalog?.invalidateRows()
@@ -112,10 +118,12 @@ class TouchTvActivity : ComponentActivity() {
         }
         key(api) {
             val state = rememberSaveableStateHolder()
+            val mix = remember { HomeMix(api) }
             when (layer) {
                 TvLayer.SHOWCASE -> Unit
                 TvLayer.HUB -> TvHub(
-                    onShowcase = { showLayer(TvLayer.SHOWCASE) },
+                    onHome = { showLayer(TvLayer.HOME) },
+                    onShowcase = ::useServer,
                     onPick = {
                         if (layer == TvLayer.HUB && catalog === api) showLayer(TvLayer.PICKER)
                     },
@@ -124,15 +132,30 @@ class TouchTvActivity : ComponentActivity() {
                     onTrailers = { showTrailerSettings() },
                     onPrivacy = { showPrivacyNotice() },
                     onLanguage = { showLanguagePicker() },
+                    onLighting = { showHyperHdrSettings() },
                 )
-                TvLayer.PICKER -> state.SaveableStateProvider("picker") {
-                    TvPicker(api, open = ::openTitle, close = { showLayer(TvLayer.SHOWCASE) })
+                TvLayer.HOME, TvLayer.PICKER -> Column(Modifier.fillMaxSize().background(Palette.bg)) {
+                    TvTopTabs(layer) { target ->
+                        when {
+                            target == TvLayer.SHOWCASE -> useServer()
+                            target == TvLayer.HOME && layer == TvLayer.HOME -> mix.shuffle("all")
+                            target != layer -> showLayer(target)
+                        }
+                    }
+                    state.SaveableStateProvider(layer.name) {
+                        if (layer == TvLayer.HOME) {
+                            TvHomeRows(api, mix, open = ::openTitle, fallback = ::useServer)
+                        } else {
+                            TvPicker(api, open = ::openTitle, close = ::useServer)
+                        }
+                    }
                 }
             }
         }
     }
 
     override fun onPause() {
+        lighting.foreground(false)
         super.onPause()
         player.pauseForBackground()
         showcase?.pause()
@@ -143,6 +166,7 @@ class TouchTvActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        lighting.foreground(true)
         showcase?.resume()
         player.resumeToForeground()
     }
@@ -203,6 +227,7 @@ class TouchTvActivity : ComponentActivity() {
     )
 
     private fun openShowcase(base: String) {
+        landing = TvLayer.HOME
         val opened = Showcase(this, base, BuildConfig.VERSION_NAME, profile, ShowcaseEvents(base), tv = true)
         catalog = catalogFor(base, opened)
         showcase = opened
@@ -229,11 +254,41 @@ class TouchTvActivity : ComponentActivity() {
         val opened = showcase ?: return
         if (next != TvLayer.SHOWCASE && (playing || !opened.connected || opened.inPanel)) return
         revision++
+        if (next == TvLayer.HUB && layer != next) beforeMenu = layer
         layer = next
         val web = next == TvLayer.SHOWCASE
         shell.visibility = if (web) View.GONE else View.VISIBLE
         opened.view.visibility = if (web) View.VISIBLE else View.INVISIBLE
         if (web) opened.view.requestFocus()
+    }
+
+    private fun useServer() {
+        landing = null
+        showLayer(TvLayer.SHOWCASE)
+    }
+
+    // The bridge may announce Ready before pairing or profile selection has finished.
+    // Keep those screens visible and leave unknown server layouts usable as-is.
+    private fun offerHome() {
+        val opened = showcase ?: return
+        val target = landing ?: return
+        val ticket = revision
+        fun valid() = showcase === opened && ticket == revision && !playing && !isFinishing &&
+            opened.connected && !opened.inPanel && layer == TvLayer.SHOWCASE && landing == target
+        fun checkHome(attempt: Int) {
+            if (!valid()) return
+            opened.view.evaluateJavascript(HOME_RENDERED) { home ->
+                if (!valid()) return@evaluateJavascript
+                if (home == "true") {
+                    landing = null
+                    showLayer(target)
+                } else if (attempt < 20) {
+                    opened.view.postDelayed({ checkHome(attempt + 1) }, 400L)
+                }
+            }
+        }
+        val route = opened.view.url?.substringAfter('#', "")?.substringBefore('?')
+        if (route == "" || route == "/") checkHome(0)
     }
 
     // Back is also unhandled on the pairing and profile screens. Only the server's
@@ -252,9 +307,7 @@ class TouchTvActivity : ComponentActivity() {
             return
         }
         val ticket = ++revision
-        opened.view.evaluateJavascript(
-            "['', '#', '#/'].includes(location.hash.split('?')[0]) && !!document.querySelector('main.home .rail')"
-        ) { home ->
+        opened.view.evaluateJavascript(HOME_RENDERED) { home ->
             if (showcase !== opened || ticket != revision || playing || isFinishing) return@evaluateJavascript
             if (home == "true") showLayer(TvLayer.HUB)
             else if (exitIfUnavailable) finish()
@@ -263,7 +316,9 @@ class TouchTvActivity : ComponentActivity() {
 
     private fun openTitle(id: String) {
         val opened = showcase ?: return
-        if (layer != TvLayer.PICKER || playing || !opened.connected || opened.inPanel || id.isBlank()) return
+        if ((layer != TvLayer.PICKER && layer != TvLayer.HOME) ||
+            playing || !opened.connected || opened.inPanel || id.isBlank()) return
+        landing = layer
         val route = JSONObject.quote("/title/" + Uri.encode(id, ":"))
         showLayer(TvLayer.SHOWCASE)
         opened.view.evaluateJavascript("location.hash = $route", null)
@@ -276,8 +331,8 @@ class TouchTvActivity : ComponentActivity() {
         if (event.repeatCount == 0) {
             when (layer) {
                 TvLayer.SHOWCASE -> if (showcase?.openTrailer() != true) requestHub(exitIfUnavailable = false)
-                TvLayer.HUB -> showLayer(TvLayer.SHOWCASE)
-                TvLayer.PICKER -> showLayer(TvLayer.HUB)
+                TvLayer.HUB -> showLayer(beforeMenu)
+                TvLayer.HOME, TvLayer.PICKER -> showLayer(TvLayer.HUB)
             }
         }
         return true
@@ -291,7 +346,8 @@ class TouchTvActivity : ComponentActivity() {
     private inner class ShowcaseEvents(private val base: String) : Showcase.Events {
         override fun onMessage(message: ShowcaseMessage) {
             when (message) {
-                ShowcaseMessage.Ready, ShowcaseMessage.NetworkOnline -> Unit
+                ShowcaseMessage.Ready -> offerHome()
+                ShowcaseMessage.NetworkOnline -> Unit
                 ShowcaseMessage.BackUnhandled -> requestHub(exitIfUnavailable = true)
                 ShowcaseMessage.PlayerMenu -> Unit
                 ShowcaseMessage.ChangeServer -> showAddress()
@@ -305,13 +361,18 @@ class TouchTvActivity : ComponentActivity() {
         override fun onRoute(route: String) {
             revision++
             val path = route.substringBefore('?')
-            if (path != "/" && layer != TvLayer.SHOWCASE) showLayer(TvLayer.SHOWCASE)
+            if (path == "/" || path.isEmpty()) {
+                offerHome()
+                return
+            }
+            if (layer != TvLayer.SHOWCASE) showLayer(TvLayer.SHOWCASE)
             if (path == "/profiles" || path == "/connect" || path.startsWith("/guest/")) {
                 resetCatalog()
             }
         }
 
         private fun resetCatalog() {
+            landing = TvLayer.HOME
             catalog?.clear()
             val opened = showcase ?: return
             catalog = catalogFor(base, opened)
@@ -339,8 +400,9 @@ class TouchTvActivity : ComponentActivity() {
         override fun handleOnBackPressed() {
             val opened = showcase
             when {
-                layer == TvLayer.PICKER -> showLayer(TvLayer.HUB)
-                layer == TvLayer.HUB -> showLayer(TvLayer.SHOWCASE)
+                layer == TvLayer.PICKER -> showLayer(TvLayer.HOME)
+                layer == TvLayer.HOME -> showLayer(TvLayer.HUB)
+                layer == TvLayer.HUB -> showLayer(beforeMenu)
                 opened != null -> if (!opened.back()) finish()
                 // Back на экране подключения возвращает к адресу, как на webOS
                 screen.value is ShellScreen.Connecting -> showAddress()
@@ -351,9 +413,9 @@ class TouchTvActivity : ComponentActivity() {
 }
 
 @Composable
-internal fun TvHub(onShowcase: () -> Unit, onPick: () -> Unit, onExit: () -> Unit,
+internal fun TvHub(onHome: () -> Unit, onShowcase: () -> Unit, onPick: () -> Unit, onExit: () -> Unit,
                    onTrailers: () -> Unit, onPrivacy: () -> Unit, onAccounts: (() -> Unit)?,
-                   onLanguage: () -> Unit) {
+                   onLanguage: () -> Unit, onLighting: () -> Unit) {
     val first = remember { FocusRequester() }
     Box(Modifier.fillMaxSize().background(Palette.bg), contentAlignment = Alignment.Center) {
         Column(
@@ -362,11 +424,13 @@ internal fun TvHub(onShowcase: () -> Unit, onPick: () -> Unit, onExit: () -> Uni
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Label("Torsher Touch TV", 28, Modifier.padding(bottom = 12.dp), color = Palette.accent, bold = true)
-            TvAction(stringResource(R.string.tv_showcase), Modifier.fillMaxWidth().focusRequester(first), onShowcase)
-            TvAction(stringResource(R.string.nav_discover), Modifier.fillMaxWidth(), onPick)
+            TvAction(stringResource(R.string.touch_home), Modifier.fillMaxWidth().focusRequester(first), onHome)
+            TvAction(stringResource(R.string.pick_heading), Modifier.fillMaxWidth(), onPick)
+            TvAction(stringResource(R.string.tv_showcase), Modifier.fillMaxWidth(), onShowcase)
             if (onAccounts != null) TvAction(stringResource(R.string.account_switch),
                 Modifier.fillMaxWidth(), onAccounts)
             TvAction(stringResource(R.string.touch_language), Modifier.fillMaxWidth(), onLanguage)
+            TvAction(stringResource(R.string.tv_hyperhdr), Modifier.fillMaxWidth(), onLighting)
             TvAction(stringResource(R.string.touch_trailers), Modifier.fillMaxWidth(), onTrailers)
             TvAction(stringResource(R.string.tv_privacy), Modifier.fillMaxWidth(), onPrivacy)
             TvAction(stringResource(R.string.tv_exit), Modifier.fillMaxWidth(), onExit)

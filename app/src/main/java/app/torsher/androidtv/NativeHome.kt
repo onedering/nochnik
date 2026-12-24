@@ -66,6 +66,7 @@ private val shelfNames = mapOf(
     "topRatedSeries" to R.string.catalog_top_rated_series, "newEpisodes" to R.string.catalog_new_episodes,
     "watchlist" to R.string.catalog_watch_later, "library" to R.string.catalog_my_library,
     "libraryRecent" to R.string.catalog_recently_added, "libraryRecentlyAdded" to R.string.catalog_recently_in_library,
+    "libraryDownloading" to R.string.catalog_downloading,
     "libraryMovies" to R.string.nav_movies, "librarySeries" to R.string.nav_series,
     "themeSpace" to R.string.catalog_theme_space, "themeZombies" to R.string.catalog_theme_zombies,
     "themeVampires" to R.string.catalog_theme_vampires, "themeDetectives" to R.string.catalog_theme_detectives,
@@ -74,8 +75,8 @@ private val shelfNames = mapOf(
 )
 
 private fun JSONObject.fieldHome(key: String) = if (isNull(key)) "" else optString(key).trim()
-private fun JSONObject.homeId() = fieldHome("titleId").ifEmpty { fieldHome("id") }
-private fun JSONObject.homeName() = fieldHome("title").ifEmpty { fieldHome("originalTitle") }
+internal fun JSONObject.homeId() = fieldHome("titleId").ifEmpty { fieldHome("id") }
+internal fun JSONObject.homeName() = fieldHome("title").ifEmpty { fieldHome("originalTitle") }
 private fun JSONObject.picture(vararg fields: String) =
     fields.firstNotNullOfOrNull { fieldHome(it).ifBlank { null } }.orEmpty()
 private fun JSONObject.homeItems(field: String = "items"): List<JSONObject> {
@@ -83,9 +84,9 @@ private fun JSONObject.homeItems(field: String = "items"): List<JSONObject> {
     return (0 until array.length()).mapNotNull { array.optJSONObject(it) }
 }
 
-private data class Shelf(val label: String, val kind: String, val cards: List<JSONObject>)
+internal data class HomeShelfData(val label: String, val kind: String, val cards: List<JSONObject>)
 
-private fun JSONObject.shelves(resources: Resources) = homeItems("rows").mapNotNull { row ->
+internal fun JSONObject.homeShelves(resources: Resources) = homeItems("rows").mapNotNull { row ->
     val kind = row.fieldHome("kind")
     if (kind in listOf("files","releases")) return@mapNotNull null
     val items = row.homeItems(if (kind == "episodes") "episodes" else "items")
@@ -98,7 +99,7 @@ private fun JSONObject.shelves(resources: Resources) = homeItems("rows").mapNotN
             ?: title.takeIf { it.isNotBlank() && !it.startsWith("home.") }
             ?: resources.getString(R.string.catalog_collection)
     }
-    Shelf(name,kind,items)
+    HomeShelfData(name,kind,items)
 }
 
 @Composable
@@ -218,7 +219,7 @@ private fun StatusHome(message:String, retry:(()->Unit)?=null, fallback:(()->Uni
 }
 
 @Composable
-private fun HomeShelf(shelf: Shelf, api: NativeCatalog, open: (String) -> Unit) {
+private fun HomeShelf(shelf: HomeShelfData, api: NativeCatalog, open: (String) -> Unit) {
     Column {
         Label(shelf.label,19,bold = true,modifier = Modifier.padding(horizontal=16.dp,vertical=10.dp))
         LazyRow(horizontalArrangement=Arrangement.spacedBy(12.dp),contentPadding=PaddingValues(horizontal=16.dp)) {
@@ -253,7 +254,7 @@ private fun ExtraShelf(
                 repeat(5) { Spacer(Modifier.size(136.dp, 204.dp).background(Palette.surface, RoundedCornerShape(12.dp))) }
             }
         }
-    } else if (row.isNotEmpty()) HomeShelf(Shelf(label, "posters", row), api, open)
+    } else if (row.isNotEmpty()) HomeShelf(HomeShelfData(label, "posters", row), api, open)
 }
 
 @Composable
@@ -290,7 +291,7 @@ private fun RowsHome(
     }
     val current = page
     val resources = LocalResources.current
-    val loaded = remember(current, LocalConfiguration.current) { current?.payload?.shelves(resources) }
+    val loaded = remember(current, LocalConfiguration.current) { current?.payload?.homeShelves(resources) }
     val catalogError = current?.payload?.fieldHome("catalogError").orEmpty()
     val topics = remember(current, mode) {
         val hasCatalog = loaded.orEmpty().any { it.kind == "top10" || it.kind == "posters" }
@@ -313,7 +314,7 @@ private fun RowsHome(
             loaded.forEachIndexed { index, shelf ->
                 item { HomeShelf(shelf, api, open) }
                 if (index == minOf(1, loaded.lastIndex) && library.size >= 4) item {
-                    HomeShelf(Shelf(stringResource(R.string.catalog_from_library), "posters", library), api, open)
+                    HomeShelf(HomeShelfData(stringResource(R.string.catalog_from_library), "posters", library), api, open)
                 }
                 topics.forEachIndexed { position, topic ->
                     if (index == minOf(position * 2, loaded.lastIndex)) item(key = "mix:${topic.genre}") {

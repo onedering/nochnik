@@ -1,0 +1,15 @@
+<resources>
+  <string name="tv_hyperhdr">HyperHDR</string>
+  <string name="tv_hyperhdr_notice">When enabled, Touch TV sends small video frames from its player to this HyperHDR device during playback. Frames travel unencrypted over your local network and stay on that network. All saved accounts on this TV share this setting.</string>
+  <string name="tv_hyperhdr_enable">Send frames during playback</string>
+  <string name="tv_hyperhdr_on">On</string>
+  <string name="tv_hyperhdr_off">Off</string>
+  <string name="tv_hyperhdr_host">Private IPv4 address (TCP port 19444)</string>
+  <string name="tv_hyperhdr_test">Test</string>
+  <string name="tv_hyperhdr_save">Save</string>
+  <string name="tv_hyperhdr_cancel">Cancel</string>
+  <string name="tv_hyperhdr_invalid">Enter a private IPv4 address.</string>
+  <string name="tv_hyperhdr_checking">Checking connection…</string>
+  <string name="tv_hyperhdr_connected">HyperHDR responded. The test sent no video frames.</string>
+  <string name="tv_hyperhdr_unreachable">The HyperHDR check failed. Verify the address and the JSON API on TCP port 19444.</string>
+</resources>

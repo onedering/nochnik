@@ -29,7 +29,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import org.json.JSONObject
 
-private val tvInset = 40.dp
+internal val tvInset = 40.dp
 
 @Composable
 internal fun TvPicker(api: NativeCatalog, open: (String) -> Unit, close: () -> Unit) {
@@ -182,20 +182,37 @@ internal fun TvAction(text: String, modifier: Modifier = Modifier, action: () ->
 
 @Composable
 private fun TvShelf(api: NativeCatalog, shelf: DiscoveryShelf, returning: String, open: (String) -> Unit) {
-    val index = shelf.items.indexOfFirst { it.getString("id") == returning }
+    TvShelf(
+        api, stringResource(shelf.label), shelf.items,
+        context = shelf.context?.let { stringResource(it, shelf.sourceCount) },
+        returning = returning, open = open,
+    )
+}
+
+@Composable
+internal fun TvShelf(
+    api: NativeCatalog,
+    label: String,
+    cards: List<JSONObject>,
+    context: String? = null,
+    returning: String = "",
+    cardId: (JSONObject) -> String = { it.getString("id") },
+    open: (String) -> Unit,
+) {
+    val index = if (returning.isEmpty()) -1 else cards.indexOfFirst { cardId(it) == returning }
     val list = rememberLazyListState()
     LaunchedEffect(index) { if (index >= 0) list.scrollToItem(index) }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(Modifier.padding(horizontal = tvInset), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Label(stringResource(shelf.label), 22, bold = true)
-            shelf.context?.let { Label(stringResource(it, shelf.sourceCount), 16, color = Palette.muted) }
+            Label(label, 22, bold = true)
+            context?.let { Label(it, 16, color = Palette.muted) }
         }
         LazyRow(Modifier.fillMaxWidth().focusRestorer(), state = list,
             contentPadding = PaddingValues(horizontal = tvInset),
             horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            items(shelf.items, key = { it.getString("id") }) { card ->
-                val id = card.getString("id")
+            items(cards, key = cardId) { card ->
+                val id = cardId(card)
                 val requester = remember { FocusRequester() }
                 var focused by remember { mutableStateOf(false) }
                 LaunchedEffect(returning) { if (id == returning) requester.requestFocus() }
@@ -206,9 +223,9 @@ private fun TvShelf(api: NativeCatalog, shelf: DiscoveryShelf, returning: String
                     .border(3.dp, if (focused) Palette.accentFill else Color.Transparent, shape)
                     .clickable(role = Role.Button) { open(id) }) {
                     val image = card.valueOfField("backdrop").ifBlank { card.valueOfField("image") }
-                        .ifBlank { card.valueOfField("poster") }
+                        .ifBlank { card.valueOfField("still") }.ifBlank { card.valueOfField("poster") }
                     Art(api, image, Modifier.fillMaxWidth().aspectRatio(16f / 9))
-                    Label(card.valueOfField("title"), 16, Modifier.height(64.dp).padding(10.dp),
+                    Label(card.homeName(), 16, Modifier.height(64.dp).padding(10.dp),
                         color = if (focused) Palette.accentInk else Palette.text, bold = true)
                 }
             }
