@@ -31,7 +31,7 @@
     <string name="seek">Позиция воспроизведения</string>
     <string name="buffering">Загрузка, %1$s</string>
     <string name="graphite">Графит</string>
-    <string name="welcome">Как будем смотреть?</string>
+    <string name="welcome">Кино на телефоне</string>
     <string name="intro">На телефоне можно искать фильмы и раздачи без домашнего сервера. Для начала подключи TMDB и RuTracker.</string>
     <string name="setup">Настроить Ночник</string>
     <string name="server">Подключить Torsher</string>
@@ -61,4 +61,11 @@
     <string name="confirm_forget">Подтвердить удаление данных входа</string>
     <string name="tmdb_notice">This product uses the TMDB API but is not endorsed or certified by TMDB.</string>
     <string name="tmdb_get">Получить ключ TMDB ↗</string>
+    <string name="movies">Фильмы</string>
+    <string name="shows">Сериалы</string>
+    <string name="next_pick">Другой вариант</string>
+    <string name="picks">Что посмотреть</string>
+    <string name="device">На устройстве</string>
+    <string name="local">Локальный профиль</string>
+    <string name="server_hint">Есть сервер Torsher? Подключи его в профиле.</string>
 </resources>

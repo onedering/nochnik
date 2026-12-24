@@ -43,10 +43,7 @@ internal fun DiscoverScreen(
         if (place == Destination.Settings) window?.addFlags(flag)
         onDispose { if (place == Destination.Settings) window?.clearFlags(flag) }
     }
-    val catalogList = rememberLazyListState()
-    val secondary = rememberLazyListState()
-    LaunchedEffect(place) { secondary.scrollToItem(0) }
-    val list = if (place == Destination.Catalog) catalogList else secondary
+    val list = rememberLazyListState()
     val message = state.message ?: error
     LaunchedEffect(message) { if (message != null) list.scrollToItem(0) }
     Box(Modifier.fillMaxSize().background(if (oled) Color.Black else Ink)
@@ -57,30 +54,58 @@ internal fun DiscoverScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             item { NightHeader(oled, theme) }
-            if (place != Destination.Catalog) item {
-                TextButton(R.string.back) { navigate(Destination.Catalog) }
+            if (place in listOf(Destination.Settings, Destination.Releases)) item {
+                TextButton(R.string.back) { state.back() }
             }
             if (message != null) item {
                 BasicText(stringResource(message), style = style(15, Clay))
                 if (state.message != null && place != Destination.Settings) {
                     TextButton(R.string.retry) {
                         if (place == Destination.Releases) state.selected?.let(state::find)
-                        else if (state.account == null) state.initialize() else state.search()
+                        else if (state.account == null) state.initialize()
+                        else if (place == Destination.Search) state.search() else state.refresh()
                     }
                 }
             }
             if (state.busy) item("busy") { BasicText(stringResource(R.string.loading), style = style(15, Clay)) }
             when (place) {
-                Destination.Catalog -> {
-                    if (state.account == null) {
+                Destination.Profile -> {
+                    item {
+                        Column(Modifier.padding(vertical = 22.dp)) {
+                            BasicText(state.account?.user ?: stringResource(R.string.device), style = style(28, Cream, true))
+                            BasicText(stringResource(R.string.local), style = style(15, Muted))
+                        }
+                    }
+                    item { Action(R.string.settings, panel, Cream) { navigate(Destination.Settings) } }
+                    item { Action(R.string.server, panel, Cream, server) }
+                    item { BasicText(stringResource(R.string.privacy), Modifier.padding(top = 12.dp), style(13, Muted)) }
+                }
+                Destination.Catalog, Destination.Picks, Destination.Search -> {
+                    if (state.account == null && !state.busy) {
                         item {
-                            Column(Modifier.padding(top = 52.dp, bottom = 16.dp)) {
-                                BasicText(stringResource(R.string.welcome), style = style(31, Cream, true))
+                            Column(Modifier.padding(top = 46.dp, bottom = 14.dp)) {
+                                val heading = when (place) {
+                                    Destination.Picks -> R.string.picks
+                                    Destination.Search -> R.string.search
+                                    else -> R.string.welcome
+                                }
+                                BasicText(stringResource(heading), style = style(30, Cream, true))
                                 Spacer(Modifier.height(12.dp))
                                 BasicText(stringResource(R.string.intro), style = style(17, Muted))
                             }
                         }
                         item { Action(R.string.setup, Clay, Ink) { navigate(Destination.Settings) } }
+                        item { Action(R.string.manual, panel, Cream) { navigate(Destination.Manual) } }
+                        item { BasicText(stringResource(R.string.server_hint), style = style(14, Muted)) }
+                        item { BasicText(stringResource(R.string.privacy), Modifier.padding(top = 12.dp), style(13, Muted)) }
+                    } else if (place == Destination.Catalog) {
+                        item { BasicText(stringResource(R.string.week), style = style(25, Cream, true)) }
+                        item { HomeShelves(state.weekly, state.catalog, state::find) }
+                    } else if (place == Destination.Picks) {
+                        item { BasicText(stringResource(R.string.picks), style = style(25, Cream, true)) }
+                        if (state.weekly.isNotEmpty()) item {
+                            PickCard(state.weekly, state.catalog, state::find)
+                        }
                     } else {
                         item {
                             fun submit() {
@@ -88,24 +113,18 @@ internal fun DiscoverScreen(
                                 state.search()
                             }
                             Field(R.string.search, state.query, panel, submit = ::submit) { state.query = it }
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                TextButton(R.string.go, ::submit)
-                                TextButton(R.string.settings) { navigate(Destination.Settings) }
-                            }
-                            TextButton(R.string.server, server)
+                            TextButton(R.string.go, ::submit)
                             BasicText(stringResource(if (state.term.isBlank()) R.string.week else R.string.results),
                                 style = style(24, Cream, true))
                         }
-                        items(state.results, key = { "title-${it.tv}-${it.id}" }) { title ->
+                        val matches = if (state.term.isBlank()) state.weekly else state.results
+                        items(matches, key = { "title-${it.tv}-${it.id}" }) { title ->
                             TitleRow(title, state.catalog, panel) { state.find(title) }
                         }
-                        if (!state.busy && message == null && state.results.isEmpty()) item {
+                        if (!state.busy && message == null && matches.isEmpty()) item {
                             BasicText(stringResource(R.string.none), style = style(16, Muted))
                         }
                     }
-                    if (state.account == null) item { Action(R.string.server, panel, Cream, server) }
-                    item { Action(R.string.manual, panel, Cream) { navigate(Destination.Manual) } }
-                    item { BasicText(stringResource(R.string.privacy), Modifier.padding(top = 12.dp), style(13, Muted)) }
                 }
                 Destination.Settings -> {
                     item("settings-form") { SettingsForm(state, panel) }

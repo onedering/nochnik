@@ -13,6 +13,15 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.OptIn
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.viewinterop.AndroidView
+import app.torsher.androidtv.MobileNav
+import app.torsher.androidtv.TouchAction
 import androidx.core.content.edit
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -66,24 +75,52 @@ class NightActivity : ComponentActivity() {
                 if (controller.page !is Page.Home) controller.finish()
                 else {
                     controller.dismissError()
-                    discovery.show(Destination.Catalog)
+                    discovery.back()
                 }
             }
-            BackHandler(controller.page !is Page.Home || discovery.destination != Destination.Catalog, ::back)
-            when (val page = controller.page) {
-                is Page.Playing -> NightPlayer(page.title, page.source, controller::finish)
-                else -> if (page is Page.Home && discovery.destination != Destination.Manual) {
-                    DiscoverScreen(discovery, page.error, oled, changeTheme,
-                        navigate = { controller.dismissError(); discovery.show(it) },
-                        server = { startActivity(Intent(this, app.torsher.androidtv.MainActivity::class.java)) },
-                        download = { release -> discovery.download(release) { data -> controller.open { inspect(data) } } },
+            fun navigate(destination: Destination) {
+                controller.dismissError()
+                discovery.show(destination)
+            }
+            val saved = rememberSaveableStateHolder()
+            val page = controller.page
+            BackHandler(page !is Page.Home || discovery.canGoBack, ::back)
+            val background = if (oled) Color.Black else Ink
+            if (page is Page.Playing) NightPlayer(page.title, page.source, controller::finish)
+            else Column(Modifier.fillMaxSize().background(background).navigationBarsPadding()) {
+                Box(Modifier.weight(1f)) {
+                    if (page is Page.Home && discovery.destination != Destination.Manual) {
+                        saved.SaveableStateProvider(discovery.destination.name) {
+                            DiscoverScreen(discovery, page.error, oled, changeTheme,
+                                navigate = ::navigate,
+                                server = { startActivity(Intent(this@NightActivity, app.torsher.androidtv.MainActivity::class.java)) },
+                                download = { release -> discovery.download(release) { data -> controller.open { inspect(data) } } },
+                            )
+                        }
+                    } else NightHome(
+                        page, oled, changeTheme,
+                        pick = { picker.launch(arrayOf("*/*")) },
+                        magnet = { link -> controller.open { resolve(link) } },
+                        play = controller::play,
+                        cancel = ::back,
                     )
-                } else NightHome(
-                    page, oled, changeTheme,
-                    pick = { picker.launch(arrayOf("*/*")) },
-                    magnet = { link -> controller.open { resolve(link) } },
-                    play = controller::play,
-                    cancel = ::back,
+                }
+                if (page is Page.Home) AndroidView(
+                    modifier = Modifier.fillMaxWidth().imePadding(),
+                    factory = { context ->
+                        MobileNav(context) { action ->
+                            val next = when (action) {
+                                TouchAction.Home -> Destination.Catalog
+                                TouchAction.Search -> Destination.Search
+                                TouchAction.Player -> Destination.Manual
+                                TouchAction.Discover -> Destination.Picks
+                                else -> Destination.Profile
+                            }
+                            if (next == Destination.Catalog && discovery.destination == next) discovery.refresh()
+                            else navigate(next)
+                        }
+                    },
+                    update = { it.updateColors(discovery.tab.route, background.toArgb(), Clay.toArgb(), Muted.toArgb()) },
                 )
             }
         }

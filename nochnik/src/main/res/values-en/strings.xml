@@ -31,7 +31,7 @@
     <string name="seek">Playback position</string>
     <string name="buffering">Buffering, %1$s</string>
     <string name="graphite">Graphite</string>
-    <string name="welcome">How do you want to watch?</string>
+    <string name="welcome">Cinema on your phone</string>
     <string name="intro">Search for movies and torrents on this phone. Connect TMDB and RuTracker to get started.</string>
     <string name="setup">Set up Nightlight</string>
     <string name="server">Connect to Torsher</string>
@@ -61,4 +61,11 @@
     <string name="confirm_forget">Confirm removal of sign-in details</string>
     <string name="tmdb_notice">This product uses the TMDB API but is not endorsed or certified by TMDB.</string>
     <string name="tmdb_get">Get a TMDB key ↗</string>
+    <string name="movies">Movies</string>
+    <string name="shows">TV shows</string>
+    <string name="next_pick">Another pick</string>
+    <string name="picks">What to watch</string>
+    <string name="device">On this device</string>
+    <string name="local">Local profile</string>
+    <string name="server_hint">Already have Torsher? Connect it in Profile.</string>
 </resources>

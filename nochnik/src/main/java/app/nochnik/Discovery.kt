@@ -3,7 +3,10 @@ package app.nochnik
 import androidx.compose.runtime.*
 import kotlinx.coroutines.*
 
-internal enum class Destination { Catalog, Settings, Releases, Manual }
+internal enum class Destination(val route: String) {
+    Catalog("/"), Picks("/discover"), Manual("/play"), Search("/search"), Profile("/profile"),
+    Settings("/settings"), Releases("/title")
+}
 
 internal class Discovery(
     private val store: AccountStore,
@@ -18,6 +21,11 @@ internal class Discovery(
         private set
     var results by mutableStateOf(emptyList<Title>())
         private set
+    var weekly by mutableStateOf(emptyList<Title>())
+        private set
+    private val history = ArrayDeque<Destination>()
+    val canGoBack get() = destination != Destination.Catalog || history.isNotEmpty()
+    val tab get() = if (destination == Destination.Releases) history.lastOrNull() ?: Destination.Catalog else destination
     var releases by mutableStateOf(emptyList<Release>())
         private set
     var selected by mutableStateOf<Title?>(null)
@@ -35,7 +43,7 @@ internal class Discovery(
     fun initialize() = request {
         val record = withContext(Dispatchers.IO) { store.load() } ?: return@request
         use(record, TmdbCatalog(record.key, language), RuTracker(record.user, record.password))
-        results = catalog!!.search("")
+        weekly = catalog!!.search("")
     }
 
     private fun use(record: Account, tmdb: TmdbCatalog, tracker: RuTracker) {
@@ -56,7 +64,8 @@ internal class Discovery(
         source.login()
         withContext(Dispatchers.IO) { store.save(record) }
         use(record, tmdb, source)
-        results = titles
+        weekly = titles
+        history.clear()
         destination = Destination.Catalog
     }
 
@@ -66,18 +75,39 @@ internal class Discovery(
         catalog = null
         tracker = null
         results = emptyList()
+        weekly = emptyList()
         selected = null
         releases = emptyList()
         query = ""
         term = ""
+        history.clear()
         destination = Destination.Catalog
     }
 
     fun show(next: Destination) {
-        job?.cancel()
-        busy = false
+        if (next == destination) return
+        if (destination != Destination.Releases && destination != Destination.Settings) {
+            if (history.size >= 24) history.removeFirst()
+            history.addLast(destination)
+        }
+        change(next)
+    }
+
+    fun back() = change(history.removeLastOrNull() ?: Destination.Catalog)
+
+    private fun change(next: Destination) {
+        if (destination == Destination.Releases || destination == Destination.Settings || destination == Destination.Search) {
+            job?.cancel()
+            busy = false
+        }
         message = null
         destination = next
+        if (!busy && account != null && weekly.isEmpty() && (next == Destination.Catalog || next == Destination.Picks)) refresh()
+    }
+
+    fun refresh() {
+        val source = catalog ?: return
+        request { weekly = source.search("") }
     }
 
     fun search() {
@@ -93,7 +123,7 @@ internal class Discovery(
     fun find(title: Title) {
         val source = tracker ?: return
         selected = title
-        destination = Destination.Releases
+        if (destination != Destination.Releases) show(Destination.Releases)
         releases = emptyList()
         request {
             val matches = source.search(title.name)

@@ -349,7 +349,7 @@ fun NativeDiscover(api: NativeCatalog, open: (String) -> Unit, fallback: () -> U
                             cursor--
                             message = null
                         }
-                    }) { card ->
+                    }, identity = { it.id }) { card ->
                         PickResult(api, card) { id ->
                             if (!loading && history.getOrNull(cursor)?.id == id) open(id)
                         }

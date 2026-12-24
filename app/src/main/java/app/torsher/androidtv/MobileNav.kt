@@ -80,13 +80,15 @@ class MobileNav @JvmOverloads constructor(context: Context, select: (TouchAction
         update("/")
     }
 
-    fun update(route: String) {
-        setBackgroundColor(Palette.bg.toArgb())
+    fun update(route: String) = updateColors(route, Palette.bg.toArgb(), Palette.accent.toArgb(), Palette.muted.toArgb())
+
+    fun updateColors(route: String, background: Int, active: Int, inactive: Int) {
+        setBackgroundColor(background)
         val selected = tabFor(route)
         tabs.forEachIndexed { index, (action, _) ->
             val item = getChildAt(index) as TextView
             item.isSelected = action == selected || (action == TouchAction.Home && selected == TouchAction.Library)
-            val color = (if (item.isSelected) Palette.accent else Palette.muted).toArgb()
+            val color = if (item.isSelected) active else inactive
             item.setTextColor(color)
             item.compoundDrawables[1]?.setTint(color)
         }

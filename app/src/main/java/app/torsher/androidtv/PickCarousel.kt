@@ -32,14 +32,15 @@ import androidx.compose.ui.unit.dp
 
 /** Only this card owns horizontal gestures. The surrounding list keeps vertical drags. */
 @Composable
-internal fun PickCarousel(
-    pick: DiscoveryPick?,
+fun <T: Any> PickCarousel(
+    pick: T?,
     enabled: Boolean,
     canGoBack: Boolean,
     returning: Boolean,
     next: () -> Unit,
     previous: () -> Unit,
-    content: @Composable (DiscoveryPick) -> Unit,
+    identity: (T) -> String,
+    content: @Composable (T) -> Unit,
 ) {
     val density = LocalDensity.current
     val maxDrag = with(density) { 96.dp.toPx() }
@@ -56,7 +57,7 @@ internal fun PickCarousel(
     val previousLabel = stringResource(R.string.pick_previous)
     AnimatedContent(
         targetState = pick,
-        contentKey = { it?.id },
+        contentKey = { it?.let(identity) },
         label = "Pick",
         modifier = Modifier.fillMaxSize().testTag("discovery-pick")
             .onSizeChanged { width = it.width }
