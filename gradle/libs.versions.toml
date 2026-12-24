@@ -13,7 +13,14 @@ androidxTest = "1.7.0"
 media3 = "1.11.1"
 webkit = "1.18.0"
 
+libtorrent = "2.1.0-39"
+
 [libraries]
+jsoup = { module = "org.jsoup:jsoup", version = "1.21.2" }
+torrent-java = { module = "org.libtorrent4j:libtorrent4j", version.ref = "libtorrent" }
+torrent-arm64 = { module = "org.libtorrent4j:libtorrent4j-android-arm64", version.ref = "libtorrent" }
+torrent-arm = { module = "org.libtorrent4j:libtorrent4j-android-arm", version.ref = "libtorrent" }
+torrent-x64 = { module = "org.libtorrent4j:libtorrent4j-android-x86_64", version.ref = "libtorrent" }
 androidx-test-runner = { module = "androidx.test:runner", version.ref = "androidxTest" }
 androidx-test-core = { module = "androidx.test:core", version.ref = "androidxTest" }
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activity" }

@@ -1,3 +1,34 @@
+# Ночник · Nightlight
+
+Android-приложение с двумя режимами просмотра.
+
+- **На телефоне.** Введи ключ или токен TMDB и данные входа RuTracker.org. Найди фильм или сериал в каталоге, открой карточку, выбери раздачу и видео. Можно также открыть файл `.torrent` или magnet-ссылку без настройки каталога.
+- **На сервере.** Нажми «Подключить Torsher» и введи адрес. Серверный клиент использует собственные профили и источники. Личные ключи автономного режима для него не нужны.
+
+При прямом обмене участники видят IP-адрес, телефон принимает и отдаёт фрагменты. Используй материалы, на распространение которых есть разрешение.
+
+**0.1.0-alpha01** · Android 8+ · ARM64, ARMv7, x86-64 · Русский и английский · Графит и OLED
+
+Это самостоятельный форк [Torsher Touch](https://github.com/onedering/torsher-touch/tree/3fc47e0d61088338e8fb2ff475715d4915ccea12). Модуль `:nochnik` устанавливается рядом с Touch. Библиотека `:touchclient` использует код и ресурсы исходного мобильного модуля `:app`. Автономный интерфейс использует Compose, Media3, libtorrent4j, jsoup и шрифт Onest.
+
+This product uses the TMDB API but is not endorsed or certified by TMDB.
+
+[Архитектура и ограничения](docs/nochnik.md) · [Приватность](PRIVACY.md) · [Лицензия AGPL-3.0](LICENSE) · [Сторонние компоненты](nochnik/src/main/assets/licenses/)
+
+## Сборка
+
+Для сборки нужны JDK 21, Android SDK 37.2 и Build Tools 37.0.0.
+
+```sh
+./gradlew :nochnik:testDebugUnitTest :nochnik:lintDebug :nochnik:assembleDebug
+./gradlew :nochnik:connectedDebugAndroidTest
+```
+
+Вторая команда требует подключённый эмулятор или тестовое устройство. Тест использует двух локальных участников обмена на одном устройстве. APK находится в `nochnik/build/outputs/apk/debug/nochnik-debug.apk`.
+
+<details>
+<summary>Справка по исходному Torsher Touch. Ссылки ниже относятся к Touch</summary>
+
 <div align="center">
   <img src="app/src/main/res/mipmap-xxhdpi/ic_launcher.png" width="88" height="88" alt="">
   <h1>Torsher Touch</h1>
@@ -155,3 +186,5 @@ Torsher Touch основан на клиенте Android TV из [проекта
 Мобильные стили адаптированы из форков [konkentrate](https://github.com/konkentrate/torsher/blob/15b86f2d22fd2bf282e9e4b80e11f7958bb064be/apps/tv/src/styles/phone.css) и [Odessei](https://github.com/Odessei/torsher/blob/93774950d43745525e821771a517e3d1d50325b2/apps/tv/src/styles/phone.css) под AGPL-3.0. Серверные изменения для их использования не требуются.
 
 Код распространяется по [GNU AGPL v3](LICENSE). При распространении APK предоставляй соответствующие исходники. [Лицензии сторонних компонентов](app/src/main/assets/licenses) входят в проект.
+
+</details>

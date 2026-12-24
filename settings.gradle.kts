@@ -14,6 +14,8 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "torsher-touch"
+rootProject.name = "nochnik"
 
 include(":app")
+include(":nochnik")
+include(":touchclient")

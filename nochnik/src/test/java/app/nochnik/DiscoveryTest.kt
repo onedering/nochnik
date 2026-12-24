@@ -1,0 +1,17 @@
+package app.nochnik
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class DiscoveryTest {
+    @Test fun activeReleasesBeforeDeadOnesAndCorrectYearFirst() {
+        val title = Title(42, false, "Фильм", "Movie", "2008", "", null, 0.0)
+        val hits = listOf(
+            Release(5L, "Movie 2020", "1 GB", 900),
+            Release(7L, "Movie 2008", "2 GB", 0),
+            Release(2L, "Movie 2008", "3 GB", 12),
+            Release(4L, "Movie 2008", "4 GB", 22),
+        )
+        assertEquals(listOf(4L, 2L, 5L, 7L), rank(hits + hits, title).map { it.id })
+    }
+}

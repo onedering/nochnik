@@ -148,7 +148,8 @@ class AboutPage @JvmOverloads constructor(activity: android.content.Context, clo
             isFocusable = true
             setOnClickListener { close() }
         })
-        page.addView(label(context.getString(R.string.app_name), 26f).apply {
+        val embedded = context.packageName == "local.nochnik"
+        page.addView(label(if (embedded) "Torsher Touch" else context.getString(R.string.app_name), 26f).apply {
             typeface = Typeface.create(onest, Typeface.BOLD)
             setCompoundDrawablesWithIntrinsicBounds(R.drawable.brand_mark, 0, 0, 0)
             compoundDrawablePadding = dp(10)
@@ -163,7 +164,7 @@ class AboutPage @JvmOverloads constructor(activity: android.content.Context, clo
             setPadding(0, dp(18), 0, dp(6))
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
-        page.addView(status)
+        if (!embedded) page.addView(status)
         val check = button(context.getString(R.string.about_check_update), true) {
             if (request?.isActive == true) return@button
             status.setText(R.string.about_checking)
@@ -181,8 +182,10 @@ class AboutPage @JvmOverloads constructor(activity: android.content.Context, clo
                 }
             }
         }
-        page.addView(check)
-        page.addView(button(context.getString(R.string.about_all_releases)) { open("$PROJECT/releases") })
+        if (!embedded) {
+            page.addView(check)
+            page.addView(button(context.getString(R.string.about_all_releases)) { open("$PROJECT/releases") })
+        }
         page.addView(label(context.getString(R.string.about_heading), 19f).apply {
             typeface = Typeface.create(onest, Typeface.BOLD)
             setPadding(0, dp(28), 0, dp(4))
