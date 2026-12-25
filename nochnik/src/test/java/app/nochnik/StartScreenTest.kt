@@ -53,6 +53,21 @@ class StartScreenTest {
         ui.runOnIdle { assertEquals(1, picks) }
     }
 
+    @Test fun invalidFileDoesNotHideManualTrackerActions() {
+        ui.setContent {
+            val scope = rememberCoroutineScope()
+            val state = remember {
+                Discovery(AccountStore(ui.activity), scope, "ru-RU").apply {
+                    find(Title(42, false, "Фильм", "Movie", "2008", "", null, 0.0))
+                }
+            }
+            DiscoverScreen(state, R.string.bad_file, false, {}, state::show, {}, {}, {})
+        }
+        ui.onNodeWithText(ui.activity.getString(R.string.bad_file)).performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText(ui.activity.getString(R.string.manual_tracker)).performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("Открыть .torrent").performScrollTo().assertIsDisplayed()
+    }
+
     @Test fun setupOffersCatalogOnlyWithJustTmdbKey() {
         ui.setContent {
             val scope = rememberCoroutineScope()

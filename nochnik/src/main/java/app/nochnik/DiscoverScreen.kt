@@ -33,6 +33,7 @@ internal fun DiscoverScreen(
     state: Discovery, error: Int?, oled: Boolean, theme: (Boolean) -> Unit,
     navigate: (Destination) -> Unit, server: () -> Unit, download: (Release) -> Unit,
     pick: () -> Unit,
+    onBack: () -> Unit = state::back,
 ) {
     val panel = panelColor(oled)
     val context = LocalContext.current
@@ -46,7 +47,7 @@ internal fun DiscoverScreen(
     }
     val list = rememberLazyListState()
     val message = state.message ?: error
-    LaunchedEffect(message) { if (message != null) list.scrollToItem(0) }
+    LaunchedEffect(message, error) { if (message != null) list.scrollToItem(0) }
     Box(Modifier.fillMaxSize().background(if (oled) Color.Black else Ink)
         .safeDrawingPadding().imePadding(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
@@ -56,7 +57,10 @@ internal fun DiscoverScreen(
         ) {
             item { NightHeader(oled, theme) }
             if (place in listOf(Destination.Settings, Destination.Releases)) item {
-                TextButton(R.string.back) { state.back() }
+                TextButton(R.string.back, onBack)
+            }
+            if (error != null && error != message) item {
+                BasicText(stringResource(error), style = style(15, Clay))
             }
             if (message != null) item {
                 BasicText(stringResource(message), style = style(15, Clay))
@@ -201,10 +205,10 @@ private fun SettingsForm(state: Discovery, panel: Color) {
                 state.save(Account(key.trim(), user.trim(), password))
             }
         }
-        if (!state.busy && key.isNotBlank() && current?.user.isNullOrEmpty()) {
+        if (!state.busy && key.isNotBlank()) {
             TextButton(R.string.catalog_only) {
                 focus.clearFocus()
-                state.save(Account(key.trim(), "", ""))
+                state.saveCatalog(key)
             }
         }
         if (current != null && !state.busy) {

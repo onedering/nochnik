@@ -57,11 +57,14 @@ internal class Discovery(
         selected = null
     }
 
-    fun save(record: Account) = request {
+    fun saveCatalog(key: String) = saveSettings(account.withCatalogKey(key), catalogOnly = true)
+
+    fun save(record: Account) = saveSettings(record, catalogOnly = false)
+
+    private fun saveSettings(record: Account, catalogOnly: Boolean) = request {
         val tmdb = TmdbCatalog(record.key, language)
         val titles = tmdb.search("")
-        val source = record.trackerOrNull()
-        source?.login()
+        val source = if (catalogOnly) tracker else record.trackerOrNull()?.also { it.login() }
         withContext(Dispatchers.IO) { store.save(record) }
         use(record, tmdb, source)
         weekly = titles
@@ -171,6 +174,8 @@ internal class Discovery(
         }
     }
 }
+
+internal fun Account?.withCatalogKey(key: String) = Account(key.trim(), this?.user.orEmpty(), this?.password.orEmpty())
 
 internal fun Account.trackerOrNull(): RuTracker? {
     if (user.isEmpty() && password.isEmpty()) return null

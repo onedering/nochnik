@@ -4,6 +4,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class DiscoveryTest {
+    @Test fun changingOnlyTmdbKeepsSavedTrackerSettings() {
+        val updated = Account("old", "reader", "example").withCatalogKey(" new ")
+        assertEquals("new", updated.key)
+        assertEquals("reader", updated.user)
+        assertEquals("example", updated.password)
+        org.junit.Assert.assertNull(null.withCatalogKey("new").trackerOrNull())
+    }
+
     @Test fun catalogOnlyDoesNotCreateATracker() {
         org.junit.Assert.assertNull(Account("key", "", "").trackerOrNull())
         org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {

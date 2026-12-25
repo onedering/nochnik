@@ -96,6 +96,7 @@ class NightActivity : ComponentActivity() {
                                 server = { startActivity(Intent(this@NightActivity, app.torsher.androidtv.MainActivity::class.java)) },
                                 download = { release -> discovery.download(release) { data -> controller.open { inspect(data) } } },
                                 pick = { picker.launch(arrayOf("*/*")) },
+                                onBack = ::back,
                             )
                         }
                     } else NightHome(
