@@ -4,7 +4,7 @@
 
 ### Русский
 
-- Главная, поиск, подбор, карточка тайтла, раздачи и профиль получили навигацию в стиле Torsher Touch. В подборе доступны фильтры по формату, жанру, году и рейтингу.
+- Главная, поиск, подбор, карточка тайтла, раздачи и профиль получили навигацию в стиле Torsher Touch. Рекомендации по истории рассчитываются на устройстве. В подборе доступны фильтры по формату, жанру, году и рейтингу.
 - Списки, время и позиция просмотра сохраняются на устройстве. Для продолжения выбери ту же раздачу и файл из каталога. С сервером история не синхронизируется.
 - В плеере появились выбор дорожек, масштаб, скорость, жесты и режим «Картинка в картинке» на совместимых устройствах.
 - Вход в браузере теперь ведёт на адрес формы RuTracker. Сеанс браузера остаётся отдельным.
@@ -13,7 +13,7 @@
 
 ### English
 
-- Touch-style home, search, picker, title details, releases and profile. Filter the weekly selection by format, genre, year and rating.
+- Touch-style home, search, picker, title details, releases and profile. Watch history powers recommendations locally. Filter the weekly selection by format, genre, year and rating.
 - Lists, watch time and resume positions stay on this device. Choose the same release and file from the catalog to resume. No server sync.
 - Player controls include tracks, scale, speed, gestures and picture-in-picture on supported devices.
 - The browser sign-in button now targets the RuTracker login page. Browser sessions stay separate.

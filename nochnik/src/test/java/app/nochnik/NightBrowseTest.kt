@@ -34,6 +34,17 @@ class NightBrowseTest {
         ui.onNodeWithText(ui.activity.getString(R.string.shows)).assertIsSelected()
     }
 
+    @Test fun touchSuggestionsSeparateMoviesAndShowsAndExcludeWatchedTitles() {
+        val seen = Title(42, false, "Маяк", "", "2022", "", null, 2.0, genres = listOf(18))
+        val show = seen.copy(tv = true)
+        val other = seen.copy(id = 12)
+        val unrelated = seen.copy(id = 34, genres = listOf(35))
+        val shelves = suggestions(listOf(seen), listOf(seen, show, unrelated, other, other))
+        assertEquals(listOf(TouchR.string.pick_recent, TouchR.string.pick_for_you), shelves.map { it.first })
+        assertEquals(listOf(show, other), shelves.flatMap { it.second })
+        assertEquals(0, suggestions(emptyList(), listOf(show)).size)
+    }
+
     @Test fun pickerCombinesFormatGenreDecadeAndMinimumRating() {
         val anime = Title(42, true, "Аниме", "", "2022", "", null, 8.0, genres = listOf(16, 878),
             originalLanguage = "ja")

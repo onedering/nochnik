@@ -93,7 +93,7 @@ internal fun NightBrowse(
 ) {
     when (state.destination) {
         Destination.Catalog -> BrowseHome(state, library, panel, open, setup, manual, initialTab)
-        Destination.Picks -> NightPicker(state, panel, open, setup, manual)
+        Destination.Picks -> NightPicker(state, library, panel, open, setup, manual)
         Destination.Search -> BrowseSearch(state, panel, open, setup, manual)
         else -> Unit
     }
@@ -232,7 +232,7 @@ private fun BrowseCatalog(state: Discovery, panel: Color, open: (Title) -> Unit,
     var tv by rememberSaveable { mutableStateOf(false) }
     var genre by rememberSaveable { mutableIntStateOf(0) }
     val titles = remember(state.weekly, tv) { state.weekly.filter { it.tv == tv } }
-    val options = genreOptions(titles)
+    val options = listOf(0 to stringResource(TouchR.string.catalog_all_genres)) + genreOptions(titles)
     val selectedGenre = genre.takeIf { options.any { (value, _) -> value == it } } ?: 0
     Column(Modifier.fillMaxSize()) {
         LazyRow(
@@ -247,7 +247,7 @@ private fun BrowseCatalog(state: Discovery, panel: Color, open: (Title) -> Unit,
                             if (tv != show) { tv = show; genre = 0 }
                         }.padding(horizontal = 18.dp, vertical = 12.dp))
             }
-            items(listOf(0 to stringResource(TouchR.string.catalog_all_genres)) + options, key = { it.first }) { (id, name) ->
+            items(options, key = { it.first }) { (id, name) ->
                 Label(name, 14, color = if (selectedGenre == id) Clay else Cream, bold = selectedGenre == id,
                     modifier = Modifier.clip(Shape).selectable(selectedGenre == id, role = Role.Button) { genre = id }
                         .padding(horizontal = 12.dp, vertical = 15.dp))

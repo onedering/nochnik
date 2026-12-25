@@ -293,7 +293,7 @@ internal fun NightIconButton(
                     repeat(8) { index ->
                         val angle = index * PI.toFloat() / 4f
                         val direction = Offset(cos(angle), sin(angle))
-                        drawLine(tint, center + direction * unit * 9, center + direction * unit * 12,
+                        drawLine(tint, center + direction * unit * 9f, center + direction * unit * 12f,
                             stroke.width, StrokeCap.Round)
                     }
                 }

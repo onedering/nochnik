@@ -3,6 +3,9 @@ package app.nochnik
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import app.torsher.androidtv.RecommendationTitle
+import app.torsher.androidtv.rankRecommendations
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -102,8 +105,21 @@ internal fun PickCard(titles: List<Title>, catalog: TmdbCatalog?, open: (Title) 
     }
 }
 
+/** Match locally. TMDB vote averages are not viewer ratings. */
+internal fun suggestions(watched: List<Title>, candidates: List<Title>): List<Pair<Int, List<Title>>> {
+    if (watched.isEmpty()) return emptyList()
+    fun Title.asInterest() = RecommendationTitle(
+        catalogIdentity(), if (tv) "tv" else "movie", genres.map { it.toString() }.toSet(),
+    )
+    val indexed = candidates.associateBy(Title::catalogIdentity)
+    val ranked = rankRecommendations(watched.map { it.asInterest() }, candidates.map { it.asInterest() })
+    return listOf(TouchR.string.pick_recent to ranked.recent, TouchR.string.pick_for_you to ranked.all)
+        .map { (label, items) -> label to items.mapNotNull { indexed[it.id] } }
+        .filter { it.second.isNotEmpty() }
+}
+
 @Composable
-internal fun NightPicker(state: Discovery, panel: Color, open: (Title) -> Unit, setup: () -> Unit, manual: () -> Unit) {
+internal fun NightPicker(state: Discovery, library: NightLibrary, panel: Color, open: (Title) -> Unit, setup: () -> Unit, manual: () -> Unit) {
     val deck = rememberSaveable(saver = PickDeck.Saver) { PickDeck() }
     var formatIndex by rememberSaveable { mutableIntStateOf(PickFormat.Movies.ordinal) }
     var genre by rememberSaveable { mutableIntStateOf(0) }
@@ -177,19 +193,41 @@ internal fun NightPicker(state: Discovery, panel: Color, open: (Title) -> Unit, 
             NightPickCarousel(picks, state.catalog, panel, deck, modifier, open = open)
         }
     }
-    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        val horizontal = maxWidth >= 620.dp && maxWidth > maxHeight
-        val controlHeight = maxHeight * .64f
-        val frame = Modifier.widthIn(max = 1100.dp).fillMaxSize().padding(16.dp, 12.dp)
-        if (horizontal) {
-            Row(frame, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                controls(Modifier.weight(.9f))
-                recommendation(Modifier.weight(1.1f).fillMaxHeight())
+    val history = library.watched
+    val shelves = remember(history, state.weekly) { suggestions(history, state.weekly) }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val columns = (maxWidth / 118.dp).toInt().coerceIn(2, 8)
+        LazyColumn(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally,
+            contentPadding = PaddingValues(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            item("selection") {
+                BoxWithConstraints(Modifier.widthIn(max = 1100.dp).fillMaxWidth().fillParentMaxHeight()
+                    .padding(horizontal = 16.dp)) {
+                    val controlHeight = maxHeight * .64f
+                    if (maxWidth >= 620.dp && maxWidth > maxHeight) {
+                        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                            controls(Modifier.weight(.9f))
+                            recommendation(Modifier.weight(1.1f).fillMaxHeight())
+                        }
+                    } else {
+                        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            controls(Modifier.fillMaxWidth().heightIn(max = controlHeight))
+                            recommendation(Modifier.weight(1f).fillMaxWidth())
+                        }
+                    }
+                }
             }
-        } else {
-            Column(frame, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                controls(Modifier.fillMaxWidth().heightIn(max = controlHeight))
-                recommendation(Modifier.weight(1f).fillMaxWidth())
+            for ((label, titles) in shelves) {
+                item("heading:$label") {
+                    Label(stringResource(label), 20, color = Cream, bold = true,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).semantics { heading() })
+                }
+                for (line in titles.chunked(columns)) item("row:$label:${line.first().catalogIdentity()}") {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        for (title in line) BrowseTile(title, state.catalog, panel, Modifier.weight(1f)) { open(title) }
+                        repeat(columns - line.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
             }
         }
     }

@@ -3,7 +3,7 @@ package app.torsher.androidtv
 internal const val RECENT_WATCHED_COUNT = 8
 
 /** Rating is the viewer's own 1–10 score. Sources identify watched titles that list this card as similar. */
-internal data class RecommendationTitle(
+data class RecommendationTitle(
     val id: String,
     val kind: String,
     val genres: Set<String> = emptySet(),
@@ -13,13 +13,13 @@ internal data class RecommendationTitle(
     val key get() = kind to id
 }
 
-internal data class RecommendationShelves(
+data class RecommendationShelves(
     val recent: List<RecommendationTitle>,
     val all: List<RecommendationTitle>
 )
 
 /** Watched titles are newest first. Blocked IDs include abandoned titles. */
-internal fun rankRecommendations(
+fun rankRecommendations(
     watched: List<RecommendationTitle>,
     candidates: List<RecommendationTitle>,
     blocked: Set<String> = emptySet(),
