@@ -53,7 +53,7 @@
     <string name="tmdb_invalid">TMDB отклонил ключ или токен.</string>
     <string name="tracker_invalid">RuTracker не подтвердил вход. Проверь логин и пароль.</string>
     <string name="challenge">RuTracker запросил проверку. Пройди её в браузере, скачай файл .torrent и открой его здесь. Вход в браузере действует только там.</string>
-    <string name="open_tracker">Открыть RuTracker</string>
+    <string name="open_tracker">Войти в RuTracker в браузере</string>
     <string name="catalog_only">Сохранить только TMDB</string>
     <string name="manual_tracker">Для поиска в приложении подключи RuTracker. Можно выбрать раздачу в браузере и открыть файл здесь.</string>
     <string name="no_browser">Не удалось открыть браузер. Открой rutracker.org вручную.</string>

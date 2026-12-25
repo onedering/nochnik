@@ -1,0 +1,15 @@
+<resources>
+    <string name="detail_watch">Смотреть</string>
+    <string name="detail_save">Добавить в «Буду смотреть»</string>
+    <string name="detail_remove_saved">Убрать из «Буду смотреть»</string>
+    <string name="detail_saved">Позже</string>
+    <string name="detail_watched">Просмотрено</string>
+    <string name="detail_more">Другие действия</string>
+    <string name="detail_close">Закрыть</string>
+    <string name="detail_about_movie">О фильме</string>
+    <string name="detail_about_series">О сериале</string>
+    <string name="detail_original">Оригинальное название</string>
+    <string name="detail_trailer">Трейлер</string>
+    <string name="detail_no_browser">Не удалось открыть браузер.</string>
+    <string name="detail_seeds">↑ %1$s %2$d</string>
+</resources>

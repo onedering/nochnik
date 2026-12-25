@@ -1,0 +1,25 @@
+<resources>
+    <string name="night_player_menu">Меню плеера</string>
+    <string name="night_player_settings">Настройки плеера</string>
+    <string name="night_player_audio">Аудиодорожки</string>
+    <string name="night_player_subtitles">Субтитры</string>
+    <string name="night_player_speed">Скорость</string>
+    <string name="night_player_speed_value">%1$s×</string>
+    <string name="night_player_fit">Вписать</string>
+    <string name="night_player_crop">Заполнить</string>
+    <string name="night_player_stretch">Растянуть</string>
+    <string name="night_player_pip">Картинка в картинке</string>
+    <string name="night_player_close">Выйти из плеера</string>
+    <string name="night_player_adjustments">Жесты громкости и яркости</string>
+    <string name="night_player_enabled">Вкл.</string>
+    <string name="night_player_disabled">Выкл.</string>
+    <string name="night_player_auto">Автовыбор</string>
+    <string name="night_player_track_number">Дорожка %1$d</string>
+    <string name="night_player_statistics">Статистика</string>
+    <string name="night_player_resolution">Разрешение</string>
+    <string name="night_player_buffered">В буфере</string>
+    <string name="night_player_bitrate">Битрейт</string>
+    <string name="night_player_bitrate_value">%1$d кбит/с</string>
+    <string name="night_player_volume_percent">Громкость %1$d%%</string>
+    <string name="night_player_brightness_percent">Яркость %1$d%%</string>
+</resources>

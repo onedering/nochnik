@@ -53,7 +53,7 @@
     <string name="tmdb_invalid">TMDB rejected the key or token.</string>
     <string name="tracker_invalid">RuTracker sign-in failed. Check your username and password.</string>
     <string name="challenge">RuTracker needs verification. Complete it in your browser, download a .torrent file and open it here. Browser sign-in stays in the browser.</string>
-    <string name="open_tracker">Open RuTracker</string>
+    <string name="open_tracker">Sign in to RuTracker in browser</string>
     <string name="catalog_only">Save TMDB only</string>
     <string name="manual_tracker">Connect RuTracker for in-app search, or choose a release in your browser and open the file here.</string>
     <string name="no_browser">Cannot open a browser. Visit rutracker.org manually.</string>

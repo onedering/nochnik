@@ -27,6 +27,7 @@ internal class TrackerChallenge : IOException()
 
 private const val ORIGIN = "https://rutracker.org"
 private const val LOGIN_PATH = "/forum/login.php"
+internal const val TRACKER_LOGIN_URL = ORIGIN + LOGIN_PATH
 private const val SEARCH_PATH = "/forum/tracker.php"
 private const val DOWNLOAD_PATH = "/forum/dl.php"
 private const val TOPIC_PATH = "/forum/viewtopic.php"

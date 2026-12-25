@@ -1,33 +1,13 @@
 package app.nochnik
 
-import androidx.core.net.toUri
 import android.view.SurfaceView
+import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.drag
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -40,29 +20,12 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.progressBarRangeInfo
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.setProgress
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.edit
+import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -71,33 +34,64 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
+import androidx.media3.common.text.Cue
+import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
+import androidx.media3.ui.SubtitleView
 import kotlinx.coroutines.delay
 
-private val ControlScrim = Color(0xE020201E)
-private const val SkipMs = 10_000L
+internal const val NightSkipMs = 10_000L
 
 @Composable
-internal fun NightPlayer(title: String, factory: DataSource.Factory, onClose: () -> Unit) {
+internal fun NightPlayer(
+    title: String,
+    factory: DataSource.Factory,
+    startMs: Long = 0L,
+    onProgress: (Long, Long) -> Unit = { _, _ -> },
+    onPlaying: (Boolean) -> Unit = {},
+    inPictureInPicture: Boolean = false,
+    onPictureInPicture: (() -> Unit)? = null,
+    deferPause: () -> Boolean = { false },
+    onClose: () -> Unit,
+) {
     key(factory) {
-        NightPlayerContent(title, factory, onClose)
+        NightPlayerContent(
+            title, factory, startMs, onProgress, onPlaying, inPictureInPicture, onPictureInPicture, deferPause, onClose,
+        )
     }
 }
 
 @OptIn(UnstableApi::class)
 @Composable
-private fun NightPlayerContent(title: String, factory: DataSource.Factory, onClose: () -> Unit) {
-    val context = LocalContext.current.applicationContext
+private fun NightPlayerContent(
+    title: String,
+    factory: DataSource.Factory,
+    startMs: Long,
+    onProgress: (Long, Long) -> Unit,
+    onPlaying: (Boolean) -> Unit,
+    inPictureInPicture: Boolean,
+    onPictureInPicture: (() -> Unit)?,
+    deferPause: () -> Boolean,
+    onClose: () -> Unit,
+) {
+    val context = LocalContext.current
+    val activity = remember(context) { context.playerActivity() }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val progressCallback by rememberUpdatedState(onProgress)
+    val playingCallback by rememberUpdatedState(onPlaying)
+    val pip by rememberUpdatedState(inPictureInPicture)
+    val deferBackgroundPause by rememberUpdatedState(deferPause)
     val player = remember {
-        val renderers = DefaultRenderersFactory(context).setEnableDecoderFallback(true)
-        ExoPlayer.Builder(context, renderers).build().apply {
+        val app = context.applicationContext
+        val renderers = DefaultRenderersFactory(app).setEnableDecoderFallback(true)
+        ExoPlayer.Builder(app, renderers).build().apply {
             setAudioAttributes(AudioAttributes.Builder().setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
                 .setUsage(C.USAGE_MEDIA).build(), true)
             trackSelectionParameters = trackSelectionParameters.buildUpon()
@@ -105,27 +99,75 @@ private fun NightPlayerContent(title: String, factory: DataSource.Factory, onClo
                 .build()
         }
     }
+    val preferences = remember { context.getSharedPreferences("player", android.content.Context.MODE_PRIVATE) }
+    val adjustmentController = remember(activity) { activity?.let(::NightPlayerAdjustments) }
+    var adjustmentsEnabled by remember { mutableStateOf(preferences.getBoolean("adjustments", false)) }
+    var feedback by remember { mutableStateOf<NightAdjustment?>(null) }
+    var adjusting by remember { mutableStateOf(false) }
     var playback by remember { mutableStateOf(NightPlayback()) }
-    var positionMs by remember { mutableLongStateOf(0L) }
+    var cues by remember { mutableStateOf(emptyList<Cue>()) }
+    var positionMs by remember { mutableLongStateOf(startMs.coerceAtLeast(0L)) }
     var previewMs by remember { mutableStateOf<Long?>(null) }
     var controlsVisible by remember { mutableStateOf(true) }
     var awaitingFirstResume by remember { mutableStateOf(true) }
     var lastInteraction by remember { mutableLongStateOf(0L) }
+    var lastProgress by remember { mutableStateOf<Pair<Long, Long>?>(null) }
+    var scale by remember { mutableStateOf(NightVideoScale.Fit) }
+    var panel by remember { mutableStateOf<NightPlayerPanel?>(null) }
+
+    fun reportProgress() {
+        val duration = player.duration
+        if (duration <= 0L) return
+        val position = player.currentPosition.coerceIn(0L, duration)
+        val current = position to duration
+        if (current != lastProgress) {
+            lastProgress = current
+            progressCallback(position, duration)
+        }
+    }
 
     fun revealControls() {
         controlsVisible = true
         lastInteraction++
     }
 
-    fun seek(position: Long) {
-        player.seekTo(position)
-        positionMs = player.currentPosition.coerceAtLeast(0L)
+    fun close() {
+        reportProgress()
+        onClose()
+    }
+
+    fun closePanel() {
+        panel = null
         revealControls()
     }
 
+    fun seek(position: Long, reveal: Boolean = true) {
+        if (!player.isCurrentMediaItemSeekable) return
+        player.seekTo(playerSeekTarget(position, player.duration))
+        positionMs = player.currentPosition.coerceAtLeast(0L)
+        reportProgress()
+        if (reveal) revealControls()
+    }
+
+    fun skip(delta: Long) = seek(player.currentPosition + delta)
+
+    fun togglePlayback() {
+        revealControls()
+        if (player.playWhenReady && player.playbackState != Player.STATE_ENDED) {
+            player.pause()
+            reportProgress()
+        } else {
+            if (player.playbackState == Player.STATE_ENDED) seek(0L)
+            player.play()
+        }
+    }
 
     DisposableEffect(player) {
         val listener = object : Player.Listener {
+            override fun onCues(cueGroup: CueGroup) {
+                cues = cueGroup.cues
+            }
+
             override fun onEvents(player: Player, events: Player.Events) {
                 val tracks = player.currentTracks
                 playback = NightPlayback(
@@ -133,8 +175,10 @@ private fun NightPlayerContent(title: String, factory: DataSource.Factory, onClo
                     playing = player.isPlaying,
                     playWhenReady = player.playWhenReady,
                     durationMs = player.duration.coerceAtLeast(0L),
+                    bufferedMs = player.bufferedPosition.coerceAtLeast(0L),
                     seekable = player.isCurrentMediaItemSeekable,
                     videoSize = player.videoSize,
+                    tracks = tracks,
                     error = player.playerError,
                     unsupportedVideo = player.playbackState == Player.STATE_READY &&
                         tracks.containsType(C.TRACK_TYPE_VIDEO) &&
@@ -142,6 +186,11 @@ private fun NightPlayerContent(title: String, factory: DataSource.Factory, onClo
                 )
                 positionMs = player.currentPosition.coerceAtLeast(0L)
                 if (playback.unsupportedVideo && player.playWhenReady) player.pause()
+                if (events.contains(Player.EVENT_IS_PLAYING_CHANGED)) playingCallback(player.isPlaying)
+                if (playback.state == Player.STATE_ENDED) {
+                    reportProgress()
+                    revealControls()
+                }
             }
         }
         player.addListener(listener)
@@ -149,11 +198,13 @@ private fun NightPlayerContent(title: String, factory: DataSource.Factory, onClo
         val source = ProgressiveMediaSource.Factory(factory)
             .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(1))
             .createMediaSource(mediaItem)
-        player.setMediaSource(source)
+        player.setMediaSource(source, startMs.coerceAtLeast(0L))
         player.prepare()
         onDispose {
+            reportProgress()
             player.removeListener(listener)
             player.release()
+            playingCallback(false)
         }
     }
 
@@ -163,305 +214,185 @@ private fun NightPlayerContent(title: String, factory: DataSource.Factory, onClo
                 awaitingFirstResume = false
                 player.play()
             }
-            if (event == Lifecycle.Event.ON_PAUSE) player.pause()
+            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
+                val deferring = event == Lifecycle.Event.ON_PAUSE && deferBackgroundPause()
+                if (!pip && activity?.isInPictureInPictureMode != true && !deferring) player.pause()
+                reportProgress()
+            }
         }
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
     }
 
+    DisposableEffect(adjustmentController) {
+        onDispose { adjustmentController?.restoreBrightness() }
+    }
+
     LaunchedEffect(player) {
         while (true) {
             positionMs = player.currentPosition.coerceAtLeast(0L)
+            playback = playback.copy(bufferedMs = player.bufferedPosition.coerceAtLeast(0L))
             delay(250L)
         }
     }
 
-    LaunchedEffect(playback.playing, controlsVisible, lastInteraction, previewMs != null) {
-        if (playback.playing && controlsVisible && previewMs == null) {
+    LaunchedEffect(player) {
+        while (true) {
+            delay(5_000L)
+            reportProgress()
+        }
+    }
+
+    LaunchedEffect(playback.playing, controlsVisible, lastInteraction, previewMs != null, panel, adjusting) {
+        if (playback.playing && controlsVisible && previewMs == null && panel == null && !adjusting) {
             delay(3_500L)
             controlsVisible = false
+        }
+    }
+
+    LaunchedEffect(adjusting, feedback) {
+        if (!adjusting && feedback != null) {
+            delay(800L)
+            feedback = null
+        }
+    }
+
+    LaunchedEffect(inPictureInPicture) {
+        if (inPictureInPicture) {
+            panel = null
+            feedback = null
         }
     }
 
     val failed = playback.error != null || playback.unsupportedVideo
     val buffering = !failed && (playback.state == Player.STATE_IDLE ||
         playback.state == Player.STATE_BUFFERING)
-    val showControls = controlsVisible || !playback.playing || failed || buffering
+    val showControls = (controlsVisible || failed) && !inPictureInPicture
+    val requestedPlay = playback.playWhenReady && playback.state != Player.STATE_ENDED
+    val visiblePosition = previewMs ?: positionMs
 
-    Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
-        val videoSize = playback.videoSize
-        val videoRatio = (videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height)
-            .takeIf { it.isFinite() && it > 0f }
-        AndroidView(
-            factory = { SurfaceView(it).also(player::setVideoSurfaceView) },
-            modifier = if (videoRatio == null) Modifier.fillMaxSize() else Modifier.aspectRatio(videoRatio),
-            update = { it.keepScreenOn = playback.playing },
-        )
+    BackHandler(!inPictureInPicture) {
+        when {
+            panel != null -> closePanel()
+            controlsVisible && !failed -> controlsVisible = false
+            else -> close()
+        }
+    }
 
-        Box(
-            Modifier.fillMaxSize().clickable(
-                enabled = playback.playing,
-                interactionSource = null,
-                indication = null,
-                onClickLabel = if (showControls) stringResource(R.string.hide) else stringResource(R.string.show),
-            ) {
-                if (showControls) controlsVisible = false else revealControls()
-            },
-        )
-
-        if (showControls) {
-            Box(
-                Modifier.fillMaxSize()
-                    .background(Brush.verticalGradient(
-                        0f to Color.Black.copy(alpha = 0.9f),
-                        0.3f to Color.Transparent,
-                        0.65f to Color.Transparent,
-                        1f to Color.Black.copy(alpha = 0.9f),
-                    ))
-                    .safeDrawingPadding()
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
-            ) {
-                Row(
-                    Modifier.align(Alignment.TopStart).fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    PlayerButton(stringResource(R.string.back), onClick = onClose)
-                    BasicText(
-                        title,
-                        Modifier.weight(1f),
-                        style = TextStyle(Cream, fontSize = 17.sp, fontWeight = FontWeight.SemiBold),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-
-                if (failed) {
-                    Column(
-                        Modifier.align(Alignment.Center)
-                            .clip(CircleShape)
-                            .background(ControlScrim)
-                            .padding(horizontal = 24.dp, vertical = 10.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        BasicText(
-                            if (playback.unsupportedVideo || playback.error?.isDecoderError() == true) {
-                                stringResource(R.string.unsupported)
-                            } else {
-                                stringResource(R.string.failed)
-                            },
-                            style = TextStyle(Cream, fontSize = 16.sp),
-                        )
-                        PlayerButton(stringResource(R.string.retry)) {
-                            if (playback.unsupportedVideo) player.stop()
-                            playback = playback.copy(error = null, unsupportedVideo = false)
-                            player.playWhenReady = true
-                            player.prepare()
-                            revealControls()
-                        }
-                    }
-                } else {
-                    val playingRequested = playback.playWhenReady && playback.state != Player.STATE_ENDED
-                    Row(
-                        Modifier.align(Alignment.Center),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        PlayerButton(stringResource(R.string.rewind), enabled = playback.seekable) {
-                            seek((player.currentPosition - SkipMs).coerceAtLeast(0L))
-                        }
-                        PlayPauseButton(playingRequested, buffering) {
-                            revealControls()
-                            if (playingRequested) {
-                                player.pause()
-                            } else {
-                                if (playback.state == Player.STATE_ENDED) seek(0L)
-                                player.play()
-                            }
-                        }
-                        PlayerButton(stringResource(R.string.forward), enabled = playback.seekable) {
-                            val target = player.currentPosition + SkipMs
-                            seek(if (playback.durationMs > 0L) target.coerceAtMost(playback.durationMs) else target)
-                        }
-                    }
-
-                    val shownPosition = previewMs ?: positionMs
-                    Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
-                        SeekBar(
-                            shownPosition,
-                            playback.durationMs,
-                            playback.seekable && playback.durationMs > 0L,
-                            onPreview = { previewMs = it },
-                            onSeek = ::seek,
-                        )
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            val timeStyle = TextStyle(Cream, fontSize = 13.sp)
-                            BasicText(formatPosition(shownPosition), style = timeStyle)
-                            BasicText(
-                                if (playback.durationMs > 0L) formatPosition(playback.durationMs) else "—",
-                                style = timeStyle,
-                            )
-                        }
-                    }
-                }
+    NightPlayerWindow(activity, inPictureInPicture)
+    Box(Modifier.fillMaxSize().background(Color.Black).clipToBounds()) {
+        NightVideo(player, playback.videoSize, scale, playback.playing, cues)
+        if (!failed && panel == null && !inPictureInPicture) {
+            NightVideoGestures(
+                visible = showControls,
+                canSkip = playback.seekable,
+                toggleControls = { if (controlsVisible) controlsVisible = false else revealControls() },
+                skip = { seek(player.currentPosition + it, reveal = false) },
+                startAdjustment = { side ->
+                    if (adjustmentsEnabled) adjustmentController?.start(side) { feedback = it } else null
+                },
+                onAdjusting = { adjusting = it },
+            )
+        }
+        if (!inPictureInPicture) {
+            NightPlayerControls(
+                visible = showControls,
+                interactive = showControls && panel == null,
+                title = title,
+                playback = playback,
+                positionMs = visiblePosition,
+                buffering = buffering,
+                requestedPlay = requestedPlay,
+                onClose = ::close,
+                openPanel = { panel = it },
+                onTogglePlayback = ::togglePlayback,
+                onSkip = ::skip,
+                onPreview = { previewMs = it },
+                onSeek = { seek(it) },
+                onRetry = {
+                    if (playback.unsupportedVideo) player.stop()
+                    playback = playback.copy(error = null, unsupportedVideo = false)
+                    player.playWhenReady = true
+                    player.prepare()
+                    revealControls()
+                },
+            )
+            feedback?.let { NightAdjustmentIndicator(it, Modifier.align(Alignment.Center)) }
+            panel?.let { activePanel ->
+                NightPlayerMenu(
+                    panel = activePanel,
+                    player = player,
+                    playback = playback,
+                    scale = scale,
+                    setScale = { scale = it; closePanel() },
+                    adjustmentsEnabled = adjustmentsEnabled,
+                    setAdjustmentsEnabled = { enabled ->
+                        adjustmentsEnabled = enabled
+                        preferences.edit { putBoolean("adjustments", enabled) }
+                        if (!enabled) adjustmentController?.restoreBrightness()
+                    },
+                    requestedPlay = requestedPlay,
+                    onOpenPanel = { panel = it },
+                    onTogglePlayback = { togglePlayback(); closePanel() },
+                    onSkip = { skip(it); closePanel() },
+                    onPictureInPicture = onPictureInPicture?.let { enter -> { closePanel(); enter() } },
+                    onClose = ::close,
+                    onDismiss = ::closePanel,
+                )
             }
         }
     }
 }
 
-private data class NightPlayback(
+@OptIn(UnstableApi::class)
+@Composable
+private fun NightVideo(
+    player: ExoPlayer,
+    videoSize: VideoSize,
+    scale: NightVideoScale,
+    playing: Boolean,
+    cues: List<Cue>,
+) {
+    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        val ratio = (videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height)
+            .takeIf { it.isFinite() && it > 0f }
+        val screenRatio = maxWidth.value / maxHeight.value
+        val viewSize = if (ratio == null || scale == NightVideoScale.Stretch) {
+            Modifier.fillMaxSize()
+        } else if ((ratio >= screenRatio) == (scale == NightVideoScale.Fit)) {
+            Modifier.requiredSize(maxWidth, maxWidth / ratio)
+        } else {
+            Modifier.requiredSize(maxHeight * ratio, maxHeight)
+        }
+        AndroidView(
+            factory = { SurfaceView(it).also(player::setVideoSurfaceView) },
+            modifier = viewSize,
+            update = { it.keepScreenOn = playing },
+        )
+        if (cues.isNotEmpty()) AndroidView(
+            factory = { SubtitleView(it).apply { setUserDefaultStyle(); setUserDefaultTextSize() } },
+            modifier = if (scale == NightVideoScale.Crop) Modifier.fillMaxSize() else viewSize,
+            update = { it.setCues(cues) },
+        )
+    }
+}
+
+internal data class NightPlayback(
     val state: Int = Player.STATE_IDLE,
     val playing: Boolean = false,
     val playWhenReady: Boolean = false,
     val durationMs: Long = 0L,
+    val bufferedMs: Long = 0L,
     val seekable: Boolean = false,
     val videoSize: VideoSize = VideoSize.UNKNOWN,
+    val tracks: Tracks = Tracks.EMPTY,
     val error: PlaybackException? = null,
     val unsupportedVideo: Boolean = false,
 )
 
-private fun PlaybackException.isDecoderError(): Boolean =
-    errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED ||
-        errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED
+internal fun playerSeekTarget(position: Long, duration: Long): Long =
+    if (duration > 0) position.coerceIn(0, duration) else position.coerceAtLeast(0)
 
-@Composable
-private fun PlayerButton(label: String, enabled: Boolean = true, onClick: () -> Unit) {
-    Box(
-        Modifier.heightIn(min = 48.dp)
-            .clip(CircleShape)
-            .background(ControlScrim)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 14.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        BasicText(
-            label,
-            style = TextStyle(
-                Clay.copy(alpha = if (enabled) 1f else 0.45f),
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
-            ),
-        )
-    }
-}
+internal enum class NightVideoScale { Fit, Crop, Stretch }
 
-@Composable
-private fun PlayPauseButton(pause: Boolean, buffering: Boolean, onClick: () -> Unit) {
-    val label = if (pause) stringResource(R.string.pause) else stringResource(R.string.play)
-    val description = if (buffering) stringResource(R.string.buffering, label) else label
-    Box(
-        Modifier.size(72.dp)
-            .clip(CircleShape)
-            .background(ControlScrim)
-            .semantics { contentDescription = description }
-            .clickable(role = Role.Button, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (buffering) {
-            val transition = rememberInfiniteTransition(label = "buffering")
-            val angle by transition.animateFloat(
-                initialValue = 0f,
-                targetValue = 360f,
-                animationSpec = infiniteRepeatable(tween(850, easing = LinearEasing)),
-                label = "rotation",
-            )
-            Canvas(Modifier.size(64.dp)) {
-                drawArc(Clay, angle, 95f, false, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
-            }
-        }
-
-        Canvas(Modifier.size(28.dp)) {
-            if (pause) {
-                val bar = Size(size.width * 0.23f, size.height * 0.76f)
-                drawRect(Clay, Offset(size.width * 0.18f, size.height * 0.12f), bar)
-                drawRect(Clay, Offset(size.width * 0.59f, size.height * 0.12f), bar)
-            } else {
-                val triangle = Path().apply {
-                    moveTo(size.width * 0.23f, size.height * 0.08f)
-                    lineTo(size.width * 0.87f, size.height * 0.5f)
-                    lineTo(size.width * 0.23f, size.height * 0.92f)
-                    close()
-                }
-                drawPath(triangle, Clay)
-            }
-        }
-    }
-}
-
-@Composable
-private fun SeekBar(
-    positionMs: Long,
-    durationMs: Long,
-    enabled: Boolean,
-    onPreview: (Long?) -> Unit,
-    onSeek: (Long) -> Unit,
-) {
-    val fraction = if (durationMs > 0L) {
-        (positionMs.toDouble() / durationMs).toFloat().coerceIn(0f, 1f)
-    } else {
-        0f
-    }
-    val seekLabel = stringResource(R.string.seek)
-    val preview by rememberUpdatedState(onPreview)
-    val seek by rememberUpdatedState(onSeek)
-    val seekGesture = if (enabled) {
-        Modifier.pointerInput(durationMs) {
-            fun target(x: Float): Long {
-                val inset = 7.dp.toPx()
-                val trackWidth = (size.width - inset * 2f).coerceAtLeast(1f)
-                val progress = ((x - inset) / trackWidth).coerceIn(0f, 1f)
-                return (progress.toDouble() * durationMs).toLong()
-            }
-
-            awaitEachGesture {
-                val down = awaitFirstDown()
-                down.consume()
-                var selected = target(down.position.x)
-                preview(selected)
-                try {
-                    val released = drag(down.id) { change ->
-                        selected = target(change.position.x)
-                        preview(selected)
-                        change.consume()
-                    }
-                    if (released) seek(selected)
-                } finally {
-                    preview(null)
-                }
-            }
-        }
-    } else {
-        Modifier
-    }
-
-    Canvas(
-        Modifier.fillMaxWidth().height(48.dp)
-            .then(seekGesture)
-            .semantics {
-                contentDescription = seekLabel
-                if (durationMs > 0L) progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f)
-                if (enabled) {
-                    setProgress { requested ->
-                        onSeek((requested.coerceIn(0f, 1f).toDouble() * durationMs).toLong())
-                        true
-                    }
-                }
-            },
-    ) {
-        val inset = 7.dp.toPx().coerceAtMost(size.width / 2f)
-        val start = Offset(inset, center.y)
-        val end = Offset(size.width - inset, center.y)
-        val thumb = Offset(start.x + (end.x - start.x) * fraction, center.y)
-        drawLine(Cream.copy(alpha = 0.40f), start, end, 3.dp.toPx(), StrokeCap.Round)
-        if (fraction > 0f) drawLine(Clay, start, thumb, 3.dp.toPx(), StrokeCap.Round)
-        if (enabled) drawCircle(Clay, radius = inset, center = thumb)
-    }
-}
-
-private fun formatPosition(positionMs: Long): String {
-    val seconds = positionMs.coerceAtLeast(0L) / 1_000L
-    val hours = seconds / 3_600L
-    val minutes = (seconds / 60L % 60L).toString().padStart(2, '0')
-    val remainder = (seconds % 60L).toString().padStart(2, '0')
-    return if (hours > 0L) "$hours:$minutes:$remainder" else "$minutes:$remainder"
-}
+internal enum class NightPlayerPanel { Menu, Settings, Audio, Subtitles, Speed, Statistics }

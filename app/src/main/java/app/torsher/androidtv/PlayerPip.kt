@@ -6,15 +6,15 @@ import android.content.pm.PackageManager
 import android.graphics.Rect
 import android.os.Build
 import android.util.Rational
-import android.view.SurfaceView
+import android.view.View
 import androidx.annotation.RequiresApi
 import kotlin.math.roundToInt
 
 /** A loaded video can be paused. Only live playback should follow the user Home. */
-internal class PlayerPip(
-    private val activity: Activity, private val surface: SurfaceView, private val sourceRatio: () -> Float?,
+class PlayerPip(
+    private val activity: Activity, private val surface: View, private val sourceRatio: () -> Float?,
 ) {
-    private val supported = Build.VERSION.SDK_INT >= 26 &&
+    val supported = Build.VERSION.SDK_INT >= 26 &&
         activity.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
     private var running = false
     private var entering = false

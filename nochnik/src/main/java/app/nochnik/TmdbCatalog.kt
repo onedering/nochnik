@@ -25,6 +25,9 @@ internal data class Title(
     val description: String,
     val poster: String?,
     val rating: Double,
+    val backdrop: String? = null,
+    val genres: List<Int> = emptyList(),
+    val originalLanguage: String = "",
 )
 
 internal class TmdbUnauthorized : IOException()
@@ -37,6 +40,11 @@ internal class TmdbCatalog(
     private val posters = object : LruCache<String, Bitmap>(4 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
     }
+
+    suspend fun trailer(title: Title): String = app.torsher.androidtv.trailerUrl(
+        app.torsher.androidtv.TrailerTitle(if (title.tv) "tv" else "movie", title.id.toLong()),
+        key, preferEnglish = language.startsWith("en", ignoreCase = true),
+    )
 
     suspend fun search(query: String): List<Title> = withContext(Dispatchers.IO) {
         val credential = key.trim()
@@ -67,13 +75,14 @@ internal class TmdbCatalog(
         }
     }
 
-    suspend fun poster(path: String): Bitmap? {
+    suspend fun poster(path: String, wide: Boolean = false): Bitmap? {
         if (!POSTER_PATH.matches(path)) return null
         currentCoroutineContext().ensureActive()
-        posters.get(path)?.let { return it }
+        val image = (if (wide) "w500" else "w185") + path
+        posters.get(image)?.let { return it }
         return withContext(Dispatchers.IO) {
             val bytes = try {
-                request(URL("https://image.tmdb.org/t/p/w185$path"), "image/*")
+                request(URL("https://image.tmdb.org/t/p/$image"), "image/*")
             } catch (_: IOException) {
                 ensureActive()
                 return@withContext null
@@ -83,7 +92,7 @@ internal class TmdbCatalog(
             if (bounds.outWidth !in 1..512 || bounds.outHeight !in 1..1024) return@withContext null
             val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return@withContext null
             ensureActive()
-            posters.put(path, bitmap)
+            posters.put(image, bitmap)
             bitmap
         }
     }
@@ -143,6 +152,7 @@ internal class TmdbCatalog(
         if (name.isBlank()) return null
         val date = text(if (tv) "first_air_date" else "release_date")
         val year = date.take(4).takeIf { it.length == 4 && it.all { digit -> digit in '0'..'9' } }.orEmpty()
+        val genreIds = optJSONArray("genre_ids")
         return Title(
             id = id,
             tv = tv,
@@ -152,6 +162,11 @@ internal class TmdbCatalog(
             description = text("overview"),
             poster = text("poster_path").takeIf { POSTER_PATH.matches(it) },
             rating = optDouble("vote_average", 0.0).takeIf { it in 0.0..10.0 } ?: 0.0,
+            backdrop = text("backdrop_path").takeIf { POSTER_PATH.matches(it) },
+            genres = genreIds?.let { ids ->
+                (0 until ids.length()).mapNotNull { ids.optInt(it).takeIf { id -> id > 0 } }.distinct()
+            }.orEmpty(),
+            originalLanguage = text("original_language"),
         )
     }
 

@@ -34,16 +34,33 @@ internal fun DiscoverScreen(
     navigate: (Destination) -> Unit, server: () -> Unit, download: (Release) -> Unit,
     pick: () -> Unit,
     onBack: () -> Unit = state::back,
+    library: NightLibrary? = null,
 ) {
     val panel = panelColor(oled)
     val context = LocalContext.current
-    val focus = LocalFocusManager.current
     val place = state.destination
     val window = (context as? android.app.Activity)?.window
     DisposableEffect(place, window) {
         val flag = android.view.WindowManager.LayoutParams.FLAG_SECURE
         if (place == Destination.Settings) window?.addFlags(flag)
         onDispose { if (place == Destination.Settings) window?.clearFlags(flag) }
+    }
+    val local = library ?: remember(context) { NightLibrary(context) }
+    val background = if (oled) Color.Black else Ink
+    if (place == Destination.Detail) {
+        val title = state.selected ?: return
+        NightDetail(title, state.catalog, panel, local.isSaved(title), local.isWatched(title),
+            toggleSaved = { local.toggleSaved(title) }, toggleWatched = { local.toggleWatched(title) },
+            play = { state.find(title) }, back = onBack)
+        return
+    }
+    if (state.account != null && place in listOf(Destination.Catalog, Destination.Picks, Destination.Search)) {
+        Box(Modifier.fillMaxSize().background(background).safeDrawingPadding().imePadding()) {
+            NightBrowse(state, local, panel, open = state::openTitle,
+                setup = { navigate(Destination.Settings) }, manual = { navigate(Destination.Manual) },
+                initialTab = state.initialTab)
+        }
+        return
     }
     val list = rememberLazyListState()
     val message = state.message ?: error
@@ -52,11 +69,13 @@ internal fun DiscoverScreen(
         .safeDrawingPadding().imePadding(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
             Modifier.widthIn(max = 660.dp).fillMaxSize(), state = list,
-            contentPadding = PaddingValues(horizontal = 22.dp, vertical = 20.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            item { NightHeader(oled, theme) }
-            if (place in listOf(Destination.Settings, Destination.Releases)) item {
+            if (place in listOf(Destination.Catalog, Destination.Picks, Destination.Search)) item {
+                NightHeader(oled, theme)
+            }
+            if (place !in listOf(Destination.Catalog, Destination.Picks, Destination.Search, Destination.Profile)) item {
                 TextButton(R.string.back, onBack)
             }
             if (error != null && error != message) item {
@@ -68,7 +87,7 @@ internal fun DiscoverScreen(
                     message == R.string.tracker_invalid) {
                     var noBrowser by remember { mutableStateOf(false) }
                     TextButton(R.string.open_tracker) {
-                        val page = Intent(Intent.ACTION_VIEW, "https://rutracker.org/forum/".toUri())
+                        val page = Intent(Intent.ACTION_VIEW, TRACKER_LOGIN_URL.toUri())
                         noBrowser = runCatching { context.startActivity(page) }.isFailure
                     }
                     if (noBrowser) BasicText(stringResource(R.string.no_browser), style = style(14, Muted))
@@ -83,17 +102,26 @@ internal fun DiscoverScreen(
             }
             if (state.busy) item("busy") { BasicText(stringResource(R.string.loading), style = style(15, Clay)) }
             when (place) {
-                Destination.Profile -> {
+                Destination.Profile -> item {
+                    NightProfile(state, local, panel, navigate, server)
+                }
+                Destination.Preferences -> item {
+                    Preferences(local, panel, oled, theme, navigate, server)
+                }
+                Destination.About -> item { NightAbout() }
+                Destination.Watched, Destination.Saved -> {
+                    val watched = place == Destination.Watched
+                    val titles = if (watched) local.watched else local.saved
                     item {
-                        Column(Modifier.padding(vertical = 22.dp)) {
-                            BasicText(state.account?.user?.takeIf(String::isNotBlank) ?: stringResource(R.string.device),
-                                style = style(28, Cream, true))
-                            BasicText(stringResource(R.string.local), style = style(15, Muted))
-                        }
+                        val heading = if (watched) app.torsher.androidtv.R.string.stats_watched
+                            else app.torsher.androidtv.R.string.stats_watchlist
+                        BasicText(stringResource(heading), style = style(26, Cream, true))
+                        if (titles.isEmpty()) BasicText(stringResource(R.string.empty_list),
+                            Modifier.padding(top = 18.dp), style(16, Muted))
                     }
-                    item { Action(R.string.settings, panel, Cream) { navigate(Destination.Settings) } }
-                    item { Action(R.string.server, panel, Cream, server) }
-                    item { BasicText(stringResource(R.string.privacy), Modifier.padding(top = 12.dp), style(13, Muted)) }
+                    items(titles, key = { "${it.tv}:${it.id}" }) { title ->
+                        TitleRow(title, state.catalog, panel) { state.openTitle(title) }
+                    }
                 }
                 Destination.Catalog, Destination.Picks, Destination.Search -> {
                     if (state.account == null && !state.busy) {
@@ -113,32 +141,6 @@ internal fun DiscoverScreen(
                         item { Action(R.string.manual, panel, Cream) { navigate(Destination.Manual) } }
                         item { BasicText(stringResource(R.string.server_hint), style = style(14, Muted)) }
                         item { BasicText(stringResource(R.string.privacy), Modifier.padding(top = 12.dp), style(13, Muted)) }
-                    } else if (place == Destination.Catalog) {
-                        item { BasicText(stringResource(R.string.week), style = style(25, Cream, true)) }
-                        item { HomeShelves(state.weekly, state.catalog, state::find) }
-                    } else if (place == Destination.Picks) {
-                        item { BasicText(stringResource(R.string.picks), style = style(25, Cream, true)) }
-                        if (state.weekly.isNotEmpty()) item {
-                            PickCard(state.weekly, state.catalog, state::find)
-                        }
-                    } else {
-                        item {
-                            fun submit() {
-                                focus.clearFocus()
-                                state.search()
-                            }
-                            Field(R.string.search, state.query, panel, submit = ::submit) { state.query = it }
-                            TextButton(R.string.go, ::submit)
-                            BasicText(stringResource(if (state.term.isBlank()) R.string.week else R.string.results),
-                                style = style(24, Cream, true))
-                        }
-                        val matches = if (state.term.isBlank()) state.weekly else state.results
-                        items(matches, key = { "title-${it.tv}-${it.id}" }) { title ->
-                            TitleRow(title, state.catalog, panel) { state.find(title) }
-                        }
-                        if (!state.busy && message == null && matches.isEmpty()) item {
-                            BasicText(stringResource(R.string.none), style = style(16, Muted))
-                        }
                     }
                 }
                 Destination.Settings -> {
@@ -151,33 +153,9 @@ internal fun DiscoverScreen(
                         BasicText(stringResource(R.string.tmdb_notice), style = style(13, Muted))
                     }
                 }
-                Destination.Releases -> {
-                    state.selected?.let { title -> item {
-                        BasicText(title.name, style = style(25, Cream, true))
-                        BasicText(listOf(title.original.takeUnless { it == title.name }, title.year)
-                            .filterNotNull().joinToString(" · "), style = style(15, Muted))
-                        if (title.description.isNotBlank()) BasicText(title.description, Modifier.padding(top = 10.dp),
-                            style(15, Cream), maxLines = 5, overflow = TextOverflow.Ellipsis)
-                    } }
-                    item {
-                        BasicText(stringResource(R.string.sources), style = style(21, Cream, true))
-                        BasicText(stringResource(R.string.source_intro), style = style(14, Muted))
-                    }
-                    if (!state.busy && state.releases.isEmpty() && message == null) item {
-                        BasicText(stringResource(R.string.none), style = style(16, Muted))
-                    }
-                    if (state.message != null) item {
-                        TextButton(R.string.settings) { navigate(Destination.Settings) }
-                    }
-                    items(state.releases, key = { it.id }) { release ->
-                        Column(Modifier.fillMaxWidth().clip(Shape).background(panel)
-                            .clickable(enabled = !state.busy, role = Role.Button) { download(release) }.padding(16.dp)) {
-                            BasicText(release.name, style = style(15, Cream))
-                            BasicText("${release.size}   ↑ ${stringResource(R.string.seeds)}  ${release.seeds}",
-                                Modifier.padding(top = 8.dp), style(14, Clay, true))
-                        }
-                    }
-                }
+                Destination.Releases -> releaseRows(state, panel, download,
+                    settings = { navigate(Destination.Settings) }, error = error)
+                Destination.Detail -> Unit
                 Destination.Manual -> Unit
             }
         }
@@ -220,7 +198,7 @@ private fun SettingsForm(state: Discovery, panel: Color) {
 }
 
 @Composable
-private fun Field(label: Int, text: String, panel: Color, secret: Boolean = false,
+internal fun Field(label: Int, text: String, panel: Color, secret: Boolean = false,
                   submit: (() -> Unit)? = null, change: (String) -> Unit) {
     BasicTextField(
         value = text, onValueChange = { if (it.length <= 2048) change(it) },
@@ -242,7 +220,7 @@ private fun Field(label: Int, text: String, panel: Color, secret: Boolean = fals
 }
 
 @Composable
-private fun TitleRow(title: Title, catalog: TmdbCatalog?, panel: Color, open: () -> Unit) {
+internal fun TitleRow(title: Title, catalog: TmdbCatalog?, panel: Color, open: () -> Unit) {
     Row(Modifier.fillMaxWidth().clip(Shape).background(panel).clickable(role = Role.Button, onClick = open),
         verticalAlignment = Alignment.CenterVertically) {
         val poster by produceState<android.graphics.Bitmap?>(null, title.poster, catalog) {
@@ -263,7 +241,7 @@ private fun TitleRow(title: Title, catalog: TmdbCatalog?, panel: Color, open: ()
 }
 
 @Composable
-private fun TextButton(label: Int, action: () -> Unit) {
+internal fun TextButton(label: Int, action: () -> Unit) {
     Box(Modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClick = action),
         contentAlignment = Alignment.CenterStart) {
         BasicText(stringResource(label), style = style(16, Clay, true))

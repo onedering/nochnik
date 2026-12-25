@@ -1,0 +1,7 @@
+<resources>
+    <string name="empty_list">No movies or shows here yet.</string>
+    <string name="time_viewed">Watch time · %1$d h %2$d min</string>
+    <string name="erase_lists">Clear lists and history on this device</string>
+    <string name="erase_lists_confirm">Confirm clearing lists and history</string>
+    <string name="night_source">Source code · Nightlight ↗</string>
+</resources>

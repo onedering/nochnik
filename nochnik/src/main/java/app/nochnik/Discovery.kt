@@ -5,7 +5,8 @@ import kotlinx.coroutines.*
 
 internal enum class Destination(val route: String) {
     Catalog("/"), Picks("/discover"), Manual("/play"), Search("/search"), Profile("/profile"),
-    Settings("/settings"), Releases("/title")
+    Settings("/profile"), Releases("/title"), Detail("/title"),
+    Saved("/profile"), Watched("/profile"), About("/profile"), Preferences("/profile")
 }
 
 internal class Discovery(
@@ -25,12 +26,36 @@ internal class Discovery(
         private set
     private val history = ArrayDeque<Destination>()
     val canGoBack get() = destination != Destination.Catalog || history.isNotEmpty()
-    val tab get() = if (destination == Destination.Releases) history.lastOrNull() ?: Destination.Catalog else destination
+    val tab get() = if (destination == Destination.Detail || destination == Destination.Releases)
+        history.lastOrNull { it != Destination.Detail } ?: Destination.Catalog else destination
+    var initialTab by mutableStateOf<BrowseTab?>(null)
+        private set
+    fun browse(tab: BrowseTab) {
+        show(Destination.Catalog)
+        initialTab = tab
+    }
+
+    fun openTitle(title: Title) {
+        selected = title
+        show(Destination.Detail)
+    }
+
     var releases by mutableStateOf(emptyList<Release>())
         private set
     var selected by mutableStateOf<Title?>(null)
         private set
-    var query by mutableStateOf("")
+    private var draft by mutableStateOf("")
+    var query: String
+        get() = draft
+        set(value) {
+            if (destination == Destination.Search && draft.trim() != value.trim()) {
+                searchJob?.cancel()
+                if (searchJob === job) busy = false
+                message = null
+            }
+            draft = value
+        }
+    private var searchJob: Job? = null
     var term by mutableStateOf("")
         private set
     var message by mutableStateOf<Int?>(null)
@@ -89,14 +114,22 @@ internal class Discovery(
 
     fun show(next: Destination) {
         if (next == destination) return
-        if (destination != Destination.Releases && destination != Destination.Settings) {
+        initialTab = null
+        // Leaving the title flow via a bottom tab must not revive a stale title later.
+        if (destination == Destination.Releases && history.lastOrNull() == Destination.Detail &&
+            next != Destination.Settings) history.removeLast()
+        if (destination != Destination.Releases && destination != Destination.Settings &&
+            (destination != Destination.Detail || next == Destination.Releases)) {
             if (history.size >= 24) history.removeFirst()
             history.addLast(destination)
         }
         change(next)
     }
 
-    fun back() = change(history.removeLastOrNull() ?: Destination.Catalog)
+    fun back() {
+        initialTab = null
+        change(history.removeLastOrNull() ?: Destination.Catalog)
+    }
 
     private fun change(next: Destination) {
         if (destination == Destination.Releases || destination == Destination.Settings || destination == Destination.Search) {
@@ -115,12 +148,26 @@ internal class Discovery(
 
     fun search() {
         val source = catalog ?: return
+        searchWith(source::search)
+    }
+
+    internal fun searchWith(load: suspend (String) -> List<Title>) {
         val text = query.trim()
-        request {
-            term = text
+        if (text.isEmpty()) {
+            job?.cancel()
+            term = ""
             results = emptyList()
-            results = source.search(text)
+            busy = false
+            message = null
+            return
         }
+        request {
+            val found = load(text)
+            currentCoroutineContext().ensureActive()
+            term = text
+            results = found
+        }
+        searchJob = job
     }
 
     fun find(title: Title) {

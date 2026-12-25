@@ -1,5 +1,8 @@
 package app.nochnik
 
+import android.content.Intent
+import kotlinx.coroutines.*
+import org.robolectric.Shadows.shadowOf
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -16,6 +19,51 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35], qualifiers = "ru-w360dp-h640dp-port")
 class StartScreenTest {
     @get:Rule val ui = createAndroidComposeRule<ComponentActivity>()
+
+    @Test fun restoringLastSearchCancelsThePendingResponse() = runBlocking {
+        val state = Discovery(AccountStore(ui.activity), this, "ru-RU")
+        state.show(Destination.Search)
+        val film = Title(42, false, "Маяк", "", "2022", "", null, 8.0)
+        state.query = "Маяк"
+        state.searchWith { listOf(film) }
+        yield()
+        val late = CompletableDeferred<List<Title>>()
+        state.query = "Другое"
+        state.searchWith { late.await() }
+        yield()
+        state.query = "Маяк"
+        late.complete(emptyList())
+        yield()
+        assertEquals(false, state.busy)
+        assertEquals("Маяк", state.term)
+        assertEquals(listOf(film), state.results)
+    }
+
+    @Test fun savedTitleReturnsToTheSameListAfterReleaseSearch() {
+        val title = Title(42, false, "Маяк", "", "2022", "", null, 8.0)
+        lateinit var discovery: Discovery
+        ui.setContent {
+            val scope = rememberCoroutineScope()
+            val state = remember {
+                Discovery(AccountStore(ui.activity), scope, "ru-RU").apply { show(Destination.Profile) }
+            }
+            discovery = state
+            val library = remember { NightLibrary(ui.activity).apply { toggleSaved(title) } }
+            DiscoverScreen(state, null, false, {}, state::show, {}, {}, {}, library = library)
+        }
+        ui.onNodeWithText(ui.activity.getString(app.torsher.androidtv.R.string.stats_watchlist)).performClick()
+        ui.onNodeWithText(title.name).performClick()
+        ui.runOnIdle {
+            assertEquals(Destination.Detail, discovery.destination)
+            discovery.find(title)
+            assertEquals(Destination.Releases, discovery.destination)
+            discovery.back()
+            assertEquals(Destination.Detail, discovery.destination)
+            discovery.back()
+        }
+        ui.onNodeWithText(title.name).assertIsDisplayed()
+        ui.runOnIdle { assertEquals(Destination.Saved, discovery.destination) }
+    }
 
     @Test fun serverNeedsNoCredentialsAndSetupIsExplicit() {
         var opens = 0
@@ -48,7 +96,11 @@ class StartScreenTest {
             DiscoverScreen(state, R.string.challenge, false, {}, state::show, {}, {}, pick = { picks++ })
         }
         ui.onNodeWithText("Повторить").assertDoesNotExist()
-        ui.onNodeWithText("Открыть RuTracker").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("Войти в RuTracker в браузере").performScrollTo().performClick()
+        val intent = shadowOf(ui.activity).nextStartedActivity
+        assertEquals(Intent.ACTION_VIEW, intent.action)
+        assertEquals("https://rutracker.org/forum/login.php", intent.dataString)
+        org.junit.Assert.assertNull(intent.extras)
         ui.onNodeWithText("Открыть .torrent").performScrollTo().performClick()
         ui.runOnIdle { assertEquals(1, picks) }
     }

@@ -38,7 +38,7 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 
 /** An empty tag follows Android. Never change the Torsher profile or the device locale. */
-internal enum class TouchLanguage(val tag: String, val nameInLanguage: String, val metadata: String?) {
+enum class TouchLanguage(val tag: String, val nameInLanguage: String, val metadata: String?) {
     System("", "", null),
     English("en", "English", "en-US"),
     Russian("ru", "Русский", "ru-RU"),

@@ -1,21 +1,21 @@
 # Ночник · Nightlight
 
-[Скачать APK для Android](https://github.com/onedering/nochnik/releases/download/v0.1.0-alpha02/Nochnik-0.1.0-alpha02.apk) · [SHA-256](https://github.com/onedering/nochnik/releases/download/v0.1.0-alpha02/Nochnik-0.1.0-alpha02.sha256) · [Что изменилось](CHANGELOG.md) · [Сообщить об ошибке](https://github.com/onedering/nochnik/issues/new/choose)
+[Скачать APK для Android](https://github.com/onedering/nochnik/releases/download/v0.1.0-alpha03/Nochnik-0.1.0-alpha03.apk) · [SHA-256](https://github.com/onedering/nochnik/releases/download/v0.1.0-alpha03/Nochnik-0.1.0-alpha03.sha256) · [Что изменилось](CHANGELOG.md) · [Сообщить об ошибке](https://github.com/onedering/nochnik/issues/new/choose)
 
 «Ночник» ищет и воспроизводит видео на самом Android-устройстве. Для просмотра можно также подключить домашний сервер Torsher.
 
-Standalone Android player built on [Torsher Touch](https://github.com/onedering/torsher-touch). Open a torrent or magnet link locally, set up TMDB and RuTracker for discovery, or connect to a Torsher server. [Download the alpha](https://github.com/onedering/nochnik/releases/tag/v0.1.0-alpha02).
+Standalone Android player built on [Torsher Touch](https://github.com/onedering/torsher-touch). Open a torrent or magnet link locally, set up TMDB and RuTracker for discovery, or connect to a Torsher server. [Download the alpha](https://github.com/onedering/nochnik/releases/tag/v0.1.0-alpha03).
 
-**Перед установкой.** Это тестовая версия с тестовой подписью. Оставь место под выбранный файл целиком и ещё 512 МиБ. Истории и сохранения видео в автономном режиме пока нет. Для проверки на физическом телефоне начни с короткого ролика.
+**Перед установкой.** Это тестовая версия с тестовой подписью. Оставь место под выбранный файл целиком и ещё 512 МиБ. Позиция просмотра сохраняется для видео из каталога. Сам файл удаляется при закрытии сеанса. Для проверки на физическом телефоне начни с короткого ролика.
 
 - **На телефоне.** Введи ключ или токен TMDB и нажми «Сохранить только TMDB». Для поиска раздач в приложении добавь данные входа RuTracker.org. Найди фильм или сериал в каталоге, открой карточку, выбери раздачу и видео. Можно также открыть файл `.torrent` или magnet-ссылку без настройки каталога.
 - **На сервере.** В профиле нажми «Подключить Torsher» и введи адрес. Серверный клиент использует собственные профили и источники. Личные ключи автономного режима для него не нужны.
 
-**Если RuTracker запросил проверку**, нажми «Открыть RuTracker», пройди проверку в браузере и скачай файл раздачи. Вернись в приложение и нажми «Открыть .torrent». Вход в браузере действует только там. При отдельном сохранении TMDB уже сохранённые настройки трекера не изменятся.
+**Если RuTracker запросил проверку**, нажми «Войти в RuTracker в браузере», пройди проверку в браузере и скачай файл раздачи. Вернись в приложение и нажми «Открыть .torrent». Вход в браузере действует только там. При отдельном сохранении TMDB уже сохранённые настройки трекера не изменятся.
 
 При прямом обмене участники видят IP-адрес, телефон принимает и отдаёт фрагменты. Используй материалы, на распространение которых есть разрешение.
 
-**0.1.0-alpha02** · Android 8+ · ARM64, ARMv7, x86-64 · Русский и английский · Графит и OLED
+**0.1.0-alpha03** · Android 8+ · ARM64, ARMv7, x86-64 · Русский и английский · Графит и OLED
 
 <p>
   <img src="docs/screens/graphite.png" width="246" alt="Главная в графитовой теме">
@@ -24,11 +24,13 @@ Standalone Android player built on [Torsher Touch](https://github.com/onedering/
 
 | Вкладка | Действия на телефоне |
 |---|---|
-| Главное | Настроить источники, выбрать фильм или сериал из популярных за неделю |
-| Подбор | Листать случайные карточки в обе стороны и открывать раздачи |
+| Главное | Фильмы, сериалы, библиотека, каталог и продолжение просмотра |
+| Подбор | Настроить формат, жанр, год и рейтинг, листать карточки в обе стороны |
 | Плеер | Открыть локальный файл .torrent или вставить magnet-ссылку |
 | Поиск | Найти тайтл в TMDB и посмотреть доступные раздачи RuTracker |
-| Профиль | Изменить ключ и вход в трекер, подключиться к домашнему серверу |
+| Профиль | Открыть списки и статистику, выбрать язык, тему и жесты, подключить сервер |
+
+Чтобы продолжить просмотр, открой карточку, выбери ту же раздачу и тот же файл. Позиция хранится для последнего файла тайтла. Для файлов и magnet-ссылок, открытых вручную, привязки к карточке нет. Двойное касание края видео перематывает на 10 секунд. В профиле можно включить вертикальные жесты громкости слева и яркости справа.
 
 Это самостоятельный форк [Torsher Touch](https://github.com/onedering/torsher-touch/tree/3fc47e0d61088338e8fb2ff475715d4915ccea12). Модуль `:nochnik` устанавливается рядом с Touch. Библиотека `:touchclient` использует код и ресурсы исходного мобильного модуля `:app`. Автономный интерфейс использует Compose, Media3, libtorrent4j, jsoup и шрифт Onest.
 

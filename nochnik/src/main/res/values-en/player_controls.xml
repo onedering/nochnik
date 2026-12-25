@@ -1,0 +1,25 @@
+<resources>
+    <string name="night_player_menu">Player menu</string>
+    <string name="night_player_settings">Player settings</string>
+    <string name="night_player_audio">Audio tracks</string>
+    <string name="night_player_subtitles">Subtitles</string>
+    <string name="night_player_speed">Speed</string>
+    <string name="night_player_speed_value">%1$s×</string>
+    <string name="night_player_fit">Fit</string>
+    <string name="night_player_crop">Fill</string>
+    <string name="night_player_stretch">Stretch</string>
+    <string name="night_player_pip">Picture in picture</string>
+    <string name="night_player_close">Exit player</string>
+    <string name="night_player_adjustments">Volume and brightness gestures</string>
+    <string name="night_player_enabled">On</string>
+    <string name="night_player_disabled">Off</string>
+    <string name="night_player_auto">Automatic</string>
+    <string name="night_player_track_number">Track %1$d</string>
+    <string name="night_player_statistics">Statistics</string>
+    <string name="night_player_resolution">Resolution</string>
+    <string name="night_player_buffered">Buffered</string>
+    <string name="night_player_bitrate">Bitrate</string>
+    <string name="night_player_bitrate_value">%1$d kbps</string>
+    <string name="night_player_volume_percent">Volume %1$d%%</string>
+    <string name="night_player_brightness_percent">Brightness %1$d%%</string>
+</resources>

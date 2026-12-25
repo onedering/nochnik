@@ -1,0 +1,20 @@
+<resources>
+    <string name="browse_mix">Разное из каталога</string>
+    <string name="browse_watched">Просмотрено</string>
+    <string name="browse_library_empty">Здесь появятся сохранённые фильмы, сериалы и история просмотров.</string>
+    <string name="browse_fantasy">Фэнтези</string>
+    <string name="browse_history">Исторический</string>
+    <string name="browse_western">Вестерн</string>
+    <string name="browse_documentary">Документальный</string>
+    <string name="browse_music">Музыкальный</string>
+    <string name="browse_war">Военный</string>
+    <string name="browse_action_adventure">Боевик и приключения</string>
+    <string name="browse_kids">Детский</string>
+    <string name="browse_news">Новости</string>
+    <string name="browse_reality">Реалити-шоу</string>
+    <string name="browse_scifi_fantasy">Фантастика и фэнтези</string>
+    <string name="browse_soap">Мыльная опера</string>
+    <string name="browse_talk">Ток-шоу</string>
+    <string name="browse_war_politics">Война и политика</string>
+    <string name="browse_tv_movie">Телефильм</string>
+</resources>

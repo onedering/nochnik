@@ -47,6 +47,7 @@ internal fun style(size: Int, color: Color, bold: Boolean = false) = TextStyle(
 internal fun NightHome(
     page: Page, oled: Boolean, changeTheme: (Boolean) -> Unit, pick: () -> Unit,
     magnet: (String) -> Unit, play: (VideoEntry) -> Unit, cancel: () -> Unit,
+    resume: (@Composable () -> Unit)? = null,
 ) {
     val panel = panelColor(oled)
     val context = LocalContext.current
@@ -62,12 +63,14 @@ internal fun NightHome(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             item {
-                NightHeader(oled, changeTheme)
+                if (resume == null) NightHeader(oled, changeTheme)
+                else BasicText(stringResource(app.torsher.androidtv.R.string.nav_player), style = style(26, Cream, true))
             }
             when (page) {
                 is Page.Home -> {
+                    if (resume != null) item { resume() }
                     item {
-                        Column(Modifier.padding(top = 54.dp, bottom = 14.dp)) {
+                        Column(Modifier.padding(top = if (resume == null) 54.dp else 8.dp, bottom = 14.dp)) {
                             BasicText(stringResource(R.string.title), style = style(33, Cream, true))
                             Spacer(Modifier.height(10.dp))
                             BasicText(stringResource(R.string.subtitle), style = style(17, Muted))

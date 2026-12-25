@@ -5,7 +5,7 @@
         android:networkSecurityConfig="@xml/network_security_config"
         android:dataExtractionRules="@xml/data_extraction_rules" android:fullBackupContent="@xml/backup_rules"
         android:icon="@drawable/nochnik_mark" android:theme="@android:style/Theme.Material.NoActionBar">
-        <activity android:name=".NightActivity" android:exported="true"
+        <activity android:name=".NightActivity" android:supportsPictureInPicture="true" android:exported="true"
             android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden|keyboard"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>

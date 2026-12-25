@@ -1,0 +1,15 @@
+<resources>
+    <string name="detail_watch">Watch</string>
+    <string name="detail_save">Add to watchlist</string>
+    <string name="detail_remove_saved">Remove from watchlist</string>
+    <string name="detail_saved">Watch later</string>
+    <string name="detail_watched">Watched</string>
+    <string name="detail_more">More actions</string>
+    <string name="detail_close">Close</string>
+    <string name="detail_about_movie">About the movie</string>
+    <string name="detail_about_series">About the series</string>
+    <string name="detail_original">Original title</string>
+    <string name="detail_trailer">Trailer</string>
+    <string name="detail_no_browser">Cannot open a browser.</string>
+    <string name="detail_seeds">↑ %1$s %2$d</string>
+</resources>

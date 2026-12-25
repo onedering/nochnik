@@ -21,6 +21,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.viewinterop.AndroidView
 import app.torsher.androidtv.MobileNav
+import app.torsher.androidtv.PlayerPip
+import app.torsher.androidtv.TouchLanguage
 import app.torsher.androidtv.TouchAction
 import androidx.core.content.edit
 import androidx.lifecycle.Lifecycle
@@ -33,8 +35,23 @@ import java.util.concurrent.Executors
 import kotlinx.coroutines.*
 
 class NightActivity : ComponentActivity() {
+    override fun attachBaseContext(newBase: android.content.Context) =
+        super.attachBaseContext(TouchLanguage.wrap(newBase))
+
+    private val pip by lazy { PlayerPip(this, window.decorView) { 16f / 9f } }
+    private var small by mutableStateOf(false)
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        pip.leaving()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        addOnPictureInPictureModeChangedListener { info ->
+            small = info.isInPictureInPictureMode
+            pip.modeChanged(small)
+        }
         val bars = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
         val preferences = getSharedPreferences("appearance", MODE_PRIVATE)
@@ -49,6 +66,7 @@ class NightActivity : ComponentActivity() {
             var oled by remember { mutableStateOf(preferences.getBoolean("oled", false)) }
             val scope = rememberCoroutineScope()
             val controller = remember { SessionController(root, scope) }
+            val library = remember { NightLibrary(applicationContext) }
             val discovery = remember {
                 Discovery(AccountStore(applicationContext), scope, resources.configuration.locales[0].toLanguageTag())
             }
@@ -86,7 +104,25 @@ class NightActivity : ComponentActivity() {
             val page = controller.page
             BackHandler(page !is Page.Home || discovery.canGoBack, ::back)
             val background = if (oled) Color.Black else Ink
-            if (page is Page.Playing) NightPlayer(page.title, page.source, controller::finish)
+            if (page is Page.Playing) {
+                val title = page.title
+                val timer = remember(page) { WatchTimer() }
+                val start = remember(page) { title?.let { library.resume(it, page.mediaId) } ?: 0L }
+                NightPlayer(
+                    title?.name ?: page.filename, page.source, startMs = start,
+                    onProgress = { position, duration ->
+                        if (title != null) library.progress(title, page.mediaId, position, duration, timer.consume())
+                    },
+                    onPlaying = { active ->
+                        timer.playing(active)
+                        pip.playbackChanged(active)
+                    },
+                    inPictureInPicture = small,
+                    deferPause = { pip.deferPause },
+                    onPictureInPicture = if (pip.supported) ({ pip.enter() }) else null,
+                    onClose = controller::finish,
+                )
+            }
             else Column(Modifier.fillMaxSize().background(background).navigationBarsPadding()) {
                 Box(Modifier.weight(1f)) {
                     if (page is Page.Home && discovery.destination != Destination.Manual) {
@@ -94,7 +130,13 @@ class NightActivity : ComponentActivity() {
                             DiscoverScreen(discovery, page.error, oled, changeTheme,
                                 navigate = ::navigate,
                                 server = { startActivity(Intent(this@NightActivity, app.torsher.androidtv.MainActivity::class.java)) },
-                                download = { release -> discovery.download(release) { data -> controller.open { inspect(data) } } },
+                                download = { release ->
+                                    val title = discovery.selected
+                                    discovery.download(release) { data ->
+                                        controller.open(title, release.id) { inspect(data) }
+                                    }
+                                },
+                                library = library,
                                 pick = { picker.launch(arrayOf("*/*")) },
                                 onBack = ::back,
                             )
@@ -105,6 +147,11 @@ class NightActivity : ComponentActivity() {
                         magnet = { link -> controller.open { resolve(link) } },
                         play = controller::play,
                         cancel = ::back,
+                        resume = {
+                            CatalogShelf(app.torsher.androidtv.R.string.catalog_continue_watching,
+                                library.continuing, discovery.catalog, panelColor(oled),
+                                wide = true, library = library, open = discovery::openTitle)
+                        },
                     )
                 }
                 if (page is Page.Home) AndroidView(
@@ -137,7 +184,8 @@ internal sealed interface Page {
     data class Home(val error: Int? = null) : Page
     data class Busy(val label: Int) : Page
     data class Choose(val videos: List<VideoEntry>) : Page
-    data class Playing(val title: String, val source: DataSource.Factory) : Page
+    data class Playing(val filename: String, val source: DataSource.Factory,
+                       val title: Title?, val mediaId: String) : Page
 }
 
 private class SessionController(private val root: File, private val scope: CoroutineScope) {
@@ -145,15 +193,19 @@ private class SessionController(private val root: File, private val scope: Corou
         private set
     private var engine: NightEngine? = null
     private var task: Job? = null
+    private var catalogTitle: Title? = null
+    private var releaseId: Long? = null
 
     fun dismissError() {
         if (page is Page.Home) page = Page.Home()
     }
 
-    fun open(load: NightEngine.() -> List<VideoEntry>) {
+    fun open(title: Title? = null, release: Long? = null, load: NightEngine.() -> List<VideoEntry>) {
         if (engine != null) return
         val current = NightEngine(root)
         engine = current
+        catalogTitle = title
+        releaseId = release
         run(current, R.string.opening) { Page.Choose(current.load()) }
     }
 
@@ -161,9 +213,11 @@ private class SessionController(private val root: File, private val scope: Corou
     fun play(video: VideoEntry) {
         if (page !is Page.Choose) return
         val current = engine ?: return
+        val title = catalogTitle
+        val mediaId = "$releaseId:${video.index}:${video.length}"
         run(current, R.string.starting) {
             val stream = current.start(video.index)
-            Page.Playing(video.name, DataSource.Factory { PieceSource(stream) })
+            Page.Playing(video.name, DataSource.Factory { PieceSource(stream) }, title, mediaId)
         }
     }
 
@@ -197,6 +251,8 @@ private class SessionController(private val root: File, private val scope: Corou
     fun finish() {
         val current = engine ?: return
         engine = null
+        catalogTitle = null
+        releaseId = null
         current.cancel()
         task?.cancel()
         cleanup.execute { current.close() }

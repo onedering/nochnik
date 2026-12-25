@@ -1,0 +1,7 @@
+<resources>
+    <string name="empty_list">Здесь пока нет фильмов и сериалов.</string>
+    <string name="time_viewed">Время просмотра · %1$d ч %2$d мин</string>
+    <string name="erase_lists">Очистить списки и историю на устройстве</string>
+    <string name="erase_lists_confirm">Подтвердить очистку списков и истории</string>
+    <string name="night_source">Исходный код · Ночник ↗</string>
+</resources>

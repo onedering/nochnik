@@ -1,0 +1,20 @@
+<resources>
+    <string name="browse_mix">More to explore</string>
+    <string name="browse_watched">Watched</string>
+    <string name="browse_library_empty">Your saved titles and watch history will appear here.</string>
+    <string name="browse_fantasy">Fantasy</string>
+    <string name="browse_history">History</string>
+    <string name="browse_western">Western</string>
+    <string name="browse_documentary">Documentary</string>
+    <string name="browse_music">Music</string>
+    <string name="browse_war">War</string>
+    <string name="browse_action_adventure">Action &amp; Adventure</string>
+    <string name="browse_kids">Kids</string>
+    <string name="browse_news">News</string>
+    <string name="browse_reality">Reality</string>
+    <string name="browse_scifi_fantasy">Sci-Fi &amp; Fantasy</string>
+    <string name="browse_soap">Soap</string>
+    <string name="browse_talk">Talk</string>
+    <string name="browse_war_politics">War &amp; Politics</string>
+    <string name="browse_tv_movie">TV movie</string>
+</resources>

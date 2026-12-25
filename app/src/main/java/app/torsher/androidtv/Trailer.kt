@@ -12,7 +12,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONException
 import org.json.JSONObject
 
-internal data class TrailerTitle(val kind: String, val id: Long) {
+data class TrailerTitle(val kind: String, val id: Long) {
     init {
         require((kind == "movie" || kind == "tv") && id in 1L..Int.MAX_VALUE.toLong())
     }
@@ -37,7 +37,7 @@ private const val MAX_VIDEO_BYTES = 256 * 1024
 internal fun isTrailerKey(value: String): Boolean =
     value.length <= 4096 && (apiKey.matches(value) || readToken.matches(value))
 
-internal suspend fun trailerUrl(title: TrailerTitle, credential: String?, preferEnglish: Boolean = false): String =
+suspend fun trailerUrl(title: TrailerTitle, credential: String?, preferEnglish: Boolean = false): String =
     resolveTrailer(title, credential, preferEnglish) { it.toURL().openConnection() as HttpURLConnection }
 
 internal suspend fun resolveTrailer(
